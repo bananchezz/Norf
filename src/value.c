@@ -49,10 +49,30 @@ bool utf8_valid(const char *s, size_t length) {
 size_t string_offset(ObjString *s, size_t index) {
     if (index >= s->count) return s->length;
     if (s->count == s->length) return index;
-    size_t pos = 0;
-    while (index--) {
-        do { pos++; } while (pos < s->length && (s->chars[pos] & 0xc0) == 0x80);
+    // Sequential indexing into UTF-8 no longer scans the whole prefix
+    // for every code point. The cursor is invalidated on collection.
+    VM *vm = s->obj.owner;
+    size_t pos = 0, current = 0;
+    if (vm->last_string == s) {
+        pos = vm->last_offset;
+        current = vm->last_index;
     }
+    if (index < current && current - index > index) { pos = current = 0; }
+    if (index > current && index - current > s->count - index) {
+        pos = s->length;
+        current = s->count;
+    }
+    while (current < index) {
+        do { pos++; } while (pos < s->length && (s->chars[pos] & 0xc0) == 0x80);
+        current++;
+    }
+    while (current > index) {
+        do { pos--; } while ((s->chars[pos] & 0xc0) == 0x80);
+        current--;
+    }
+    vm->last_string = s;
+    vm->last_index = index;
+    vm->last_offset = pos;
     return pos;
 }
 
@@ -60,22 +80,53 @@ bool string_is(ObjString *s, const char *literal) {
     return s->length == strlen(literal) && memcmp(s->chars, literal, s->length) == 0;
 }
 
+// The caller checks the size limit and fills every byte before returning.
+ObjString *string_alloc(VM *vm, size_t length, size_t count) {
+    ObjString *s = obj_new(vm, sizeof *s + length + 1, OBJ_STRING);
+    s->length = length;
+    s->count = count;
+    s->chars[length] = '\0';
+    return s;
+}
+
 ObjString *string_copy(VM *vm, const char *chars, size_t length) {
     if (length > NORF_MAX_ITEMS) {
         vm_error(vm, "string is too long");
         length = 0;
     }
-    ObjString *s = obj_new(vm, sizeof *s + length + 1, OBJ_STRING);
-    s->chars = (char *)(s + 1);
-    s->length = length;
-    s->hash = 2166136261u;
-    for (size_t i = 0; i < length; i++) {
-        s->chars[i] = chars[i];
-        s->hash = (s->hash ^ (unsigned char)chars[i]) * 16777619u;
-        s->count += (chars[i] & 0xc0) != 0x80;
+    // A small direct-mapped cache for one-character strings. Compare all
+    // bytes on a hit so different code points can safely share a bucket.
+    ObjString **cached = NULL;
+    if (length && length <= 4 && (length == 1 || (chars[0] & 0x80))) {
+        unsigned index = (unsigned char)chars[0];
+        for (size_t i = 1; i < length; i++) index = (index * 33u) ^ (unsigned char)chars[i];
+        index &= 255u;
+        cached = &vm->characters[index];
+        if (*cached && (*cached)->length == length && !memcmp((*cached)->chars, chars, length))
+            return *cached;
     }
-    s->chars[length] = '\0';
+    size_t count = 0;
+    for (size_t i = 0; i < length; i++) count += (chars[i] & 0xc0) != 0x80;
+    ObjString *s = string_alloc(vm, length, count);
+    if (length) memcpy(s->chars, chars, length);
+    if (cached && count == 1) *cached = s;
     return s;
+}
+
+// Strings used only as text need no hash computation.
+static uint32_t string_hash(ObjString *s) {
+    if (s->hash) return s->hash;
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < s->length; i++)
+        hash = (hash ^ (unsigned char)s->chars[i]) * 16777619u;
+    s->hash = hash ? hash : 1;
+    return s->hash;
+}
+
+static bool same_string(ObjString *a, ObjString *b) {
+    return a == b || (a->length == b->length &&
+           (!a->hash || !b->hash || a->hash == b->hash) &&
+           !memcmp(a->chars, b->chars, a->length));
 }
 
 ObjString *string_cstr(VM *vm, const char *chars) {
@@ -84,16 +135,43 @@ ObjString *string_cstr(VM *vm, const char *chars) {
 
 ObjList *list_new(VM *vm) { return obj_new(vm, sizeof(ObjList), OBJ_LIST); }
 
+static void list_reserve(ObjList *l, size_t cap) {
+    if (l->items == (Value *)(l + 1)) {
+        // The small inline buffer lives until the list object is collected.
+        obj_grow(&l->obj, cap * sizeof(Value));
+        Value *items = xrealloc(NULL, cap * sizeof(Value));
+        memcpy(items, l->items, l->count * sizeof(Value));
+        l->items = items;
+    } else {
+        obj_grow(&l->obj, (cap - l->capacity) * sizeof(Value));
+        l->items = xrealloc(l->items, cap * sizeof(Value));
+    }
+    l->capacity = cap;
+}
+
+// Only for known and already checked sizes. As with string_alloc, the
+// caller fills all items before GC can resume at an instruction boundary.
+ObjList *list_sized(VM *vm, size_t count) {
+    if (count && count <= 4) {
+        ObjList *small = obj_new(vm, sizeof *small + count * sizeof(Value), OBJ_LIST);
+        small->items = (Value *)(small + 1);
+        small->count = small->capacity = count;
+        return small;
+    }
+    ObjList *l = list_new(vm);
+    if (count) list_reserve(l, count);
+    l->count = count;
+    return l;
+}
+
 void list_push(ObjList *l, Value value) {
     if (l->count == l->capacity) {
         if (l->count >= NORF_MAX_ITEMS) {
             vm_error(l->obj.owner, "list is too long");
             return;
         }
-        size_t cap = l->capacity ? 2 * l->capacity : 4;
-        obj_grow(&l->obj, (cap - l->capacity) * sizeof(Value));
-        l->items = xrealloc(l->items, cap * sizeof(Value));
-        l->capacity = cap;
+        size_t cap = l->capacity < 4 ? 4 : 2 * l->capacity;
+        list_reserve(l, cap > NORF_MAX_ITEMS ? NORF_MAX_ITEMS : cap);
     }
     l->items[l->count++] = value;
 }
@@ -129,7 +207,7 @@ bool value_key(Value key) {
 }
 
 static uint32_t hash_key(Value key) {
-    if (IS_STRING(key)) return AS_STRING(key)->hash;
+    if (IS_STRING(key)) return string_hash(AS_STRING(key));
     if (IS_NIL(key)) return 0;
     if (IS_BOOL(key)) return AS_BOOL(key) ? 1 : 2;
     uint64_t bits;
@@ -154,7 +232,11 @@ static size_t map_slot(ObjMap *m, Value key) {
     size_t slot = hash_key(key) & mask;
     while (m->slots[slot]) {
         Value other = m->entries[m->slots[slot] - 1].key;
-        if (values_equal(key, other)) break;
+        if (IS_INT(key) && IS_INT(other)) {
+            if (AS_INT(key) == AS_INT(other)) break;
+        } else if (IS_STRING(key) && IS_STRING(other)) {
+            if (same_string(AS_STRING(key), AS_STRING(other))) break;
+        } else if (values_equal(key, other)) break;
         slot = (slot + 1) & mask;
     }
     return slot;
@@ -179,6 +261,14 @@ bool map_get(ObjMap *m, Value key, Value *out) {
     return true;
 }
 
+bool map_update(ObjMap *m, Value key, Value value) {
+    if (!m->count || !value_key(key)) return false;
+    uint32_t n = m->slots[map_slot(m, key)];
+    if (!n) return false;
+    m->entries[n - 1].value = value;
+    return true;
+}
+
 bool map_set(ObjMap *m, Value key, Value value) {
     if (!value_key(key)) return false;
     size_t slot = m->count ? map_slot(m, key) : 0;
@@ -188,11 +278,12 @@ bool map_set(ObjMap *m, Value key, Value value) {
     }
     if (m->count == m->capacity) {
         if (m->count >= NORF_MAX_ITEMS) return vm_error(m->obj.owner, "dict is too large");
-        size_t cap = m->capacity ? 2 * m->capacity : 4;
+        size_t cap = m->capacity ? 2 * m->capacity : 2;
         obj_grow(&m->obj, (cap - m->capacity) * (sizeof(Entry) + sizeof(uint32_t) * 2));
         m->capacity = cap;
-        m->entries = xrealloc(m->entries, cap * sizeof *m->entries);
-        m->slots = xrealloc(m->slots, cap * 2 * sizeof *m->slots);
+        // Slots are rebuilt on every grow. Keep both arrays in one block.
+        m->entries = xrealloc(m->entries, cap * (sizeof(Entry) + sizeof(uint32_t) * 2));
+        m->slots = (uint32_t *)(m->entries + cap);
         reindex(m);
         slot = map_slot(m, key);
     } else if (!m->count) slot = map_slot(m, key);
@@ -227,11 +318,6 @@ ObjRange *range_new(VM *vm, int64_t start, int64_t stop, int64_t step) {
     return r;
 }
 
-Value range_at(ObjRange *r, size_t i) {
-    uint64_t bits = (uint64_t)r->start + i * (uint64_t)r->step;
-    return INT_VAL(bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)~bits);
-}
-
 bool is_iterable(Value v) {
     return IS_RANGE(v) || IS_STRING(v) || IS_LIST(v) || (IS_MAP(v) && !AS_MAP(v)->module);
 }
@@ -263,10 +349,21 @@ ObjList *collect_iterable(VM *vm, Value v) {
         vm_error(vm, "too many items to materialize range");
         return NULL;
     }
-    ObjList *l = list_new(vm);
+    if (IS_LIST(v)) {
+        ObjList *src = AS_LIST(v), *l = list_sized(vm, src->count);
+        if (src->count) memcpy(l->items, src->items, src->count * sizeof(Value));
+        return l;
+    }
+    if (IS_RANGE(v)) {
+        ObjRange *r = AS_RANGE(v);
+        ObjList *l = list_sized(vm, r->count);
+        for (size_t i = 0; i < r->count; i++) l->items[i] = range_at(r, i);
+        return l;
+    }
+    size_t n = IS_MAP(v) ? AS_MAP(v)->count : AS_STRING(v)->count;
+    ObjList *l = list_sized(vm, n);
     size_t pos = 0;
-    Value item;
-    while (iter_next(vm, v, &pos, &item)) list_push(l, item);
+    for (size_t i = 0; i < n; i++) iter_next(vm, v, &pos, l->items + i);
     return l;
 }
 
@@ -323,8 +420,7 @@ static bool compare_pair(Pairs *seen, Value a, Value b) {
     if (AS_OBJ(a)->type != AS_OBJ(b)->type) return false;
     if (IS_STRING(a)) {
         ObjString *x = AS_STRING(a), *y = AS_STRING(b);
-        return x->hash == y->hash && x->length == y->length &&
-               !memcmp(x->chars, y->chars, x->length);
+        return same_string(x, y);
     }
     if (IS_RANGE(a)) {
         ObjRange *x = AS_RANGE(a), *y = AS_RANGE(b);

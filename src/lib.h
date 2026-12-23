@@ -59,6 +59,8 @@ typedef struct {
 void bind_all(VM *vm, ObjMap *map, const Binding *bindings);
 void bind_collections(VM *vm, ObjMap *map);
 extern const Binding string_methods[];
+bool curl_transfer(VM *vm, const Buffer *config, Buffer *response);
+extern const Binding http_functions[];
 NATIVE(lib_abs);
 NATIVE(lib_round);
 NATIVE(lib_min);

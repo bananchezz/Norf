@@ -10,3 +10,7 @@
 *.obj
 *.dSYM/
 .DS_Store
+
+/norf_modules/
+__pycache__/
+*.pyc

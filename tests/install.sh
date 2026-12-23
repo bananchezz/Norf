@@ -14,6 +14,7 @@ export SHELL=/bin/bash
 pkg="$tmp/Norf release"
 mkdir "$pkg" "$HOME"
 cp install.sh "$pkg/install.sh"
+cp norf-pkg "$pkg/"
 cd "$tmp"
 
 install_norf() {
@@ -44,6 +45,8 @@ printf 'export KEPT=yes' >"$HOME/.bashrc"
 touch "$HOME/.bash_login" "$HOME/.profile"
 install_norf
 target=$HOME/.local/bin/norf
+test -x "$HOME/.local/bin/norf-pkg"
+cmp "$pkg/norf-pkg" "$HOME/.local/bin/norf-pkg"
 test -x "$target"
 cmp "$binary" "$target"
 test ! -e "$HOME/.bash_profile"

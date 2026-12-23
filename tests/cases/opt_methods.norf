@@ -1,0 +1,26 @@
+func build() {
+    data := [0]
+    func change() {
+        data = [1]
+        for j in range(12000) {
+            garbage := {"x": [j]}
+            garbage["self"] = garbage
+        }
+        return data[0] + 1
+    }
+    first := data
+    data.append(change())
+    assert(first == [0, 2])
+    assert(data == [1])
+    put := first.append
+    change()
+    put(data.pop())
+    assert(first == [0, 2, 1])
+    return first
+}
+print(build())
+m := {"get": func(x) { return x * 2 }}
+assert(m.get(3) == 6)
+assert([1, 2].pop() == 2)
+assert({"key": 12}.get("key") == 12)
+assert("A".replace("A", "B".lower()).upper() == "B")

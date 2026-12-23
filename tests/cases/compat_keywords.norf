@@ -1,0 +1,6 @@
+func throw(x) { print(x) }
+throw(3)
+try := 4
+catch := 5
+print(try + catch)
+try { throw ("caught") } catch error { print(error) }

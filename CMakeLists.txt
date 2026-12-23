@@ -1,12 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
-project(Norf VERSION 0.1.0 LANGUAGES C)
+project(Norf VERSION 0.2.0 LANGUAGES C)
 include(GNUInstallDirs)
 include(CTest)
 
 add_executable(norf
     src/main.c src/platform.c src/lexer.c src/compiler.c src/memory.c src/value.c
     src/operators.c src/vm.c src/stdlib.c src/lib_collections.c
-    src/lib_json.c src/lib_modules.c src/lib_strings.c)
+    src/lib_json.c src/lib_modules.c src/lib_strings.c
+    src/http_transport.c src/lib_http.c)
 set_target_properties(norf PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(WIN32)
     target_link_libraries(norf PRIVATE shell32)
@@ -20,6 +21,10 @@ else()
 endif()
 
 install(TARGETS norf RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS norf-pkg DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(WIN32)
+    install(FILES norf-pkg.cmd DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 if(BUILD_TESTING)
     add_test(NAME version COMMAND norf --version)
     set_tests_properties(version PROPERTIES PASS_REGULAR_EXPRESSION "Norf ${PROJECT_VERSION}")

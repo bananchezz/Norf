@@ -69,6 +69,16 @@ if ($source -ine $target) {
         if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
     }
 }
+foreach ($helper in @('norf-pkg','norf-pkg.cmd')) {
+    $from = Join-Path $PSScriptRoot $helper
+    $to = Join-Path $bin $helper
+    if ([IO.File]::Exists($from) -and $from -ine $to) {
+        if ([IO.File]::Exists($to) -and ([IO.File]::GetAttributes($to) -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing to replace a link at $to"
+        }
+        [IO.File]::Copy($from, $to, $true)
+    }
+}
 Write-Output "Installed $target"
 if ($NoPath) { return }
 

@@ -41,7 +41,26 @@ static NATIVE(n_sum) {
     if (!require_iterable(vm, args[0])) return false;
     Value acc = argc == 2 ? args[1] : INT_VAL(0);
     if (!IS_NUMBER(acc)) return vm_error(vm, "sum expects a numeric start value");
+    if (IS_RANGE(args[0]) && IS_INT(acc)) {
+        ObjRange *r = AS_RANGE(args[0]);
+        int64_t total = AS_INT(acc);
+        // Keep overflow checks at every step, including for descending ranges.
+        for (size_t i = 0; i < r->count; i++) {
+            if (!int_add(total, AS_INT(range_at(r, i)), &total))
+                return vm_error(vm, "sum: integer overflow");
+        }
+        *out = INT_VAL(total);
+        return true;
+    }
     size_t pos = 0;
+    if (IS_LIST(args[0]) && IS_INT(acc)) {
+        ObjList *l = AS_LIST(args[0]);
+        while (pos < l->count && IS_INT(l->items[pos])) {
+            if (!int_add(AS_INT(acc), AS_INT(l->items[pos]), &acc.as.integer))
+                return vm_error(vm, "sum: integer overflow");
+            pos++;
+        }
+    }
     Value item;
     while (iter_next(vm, args[0], &pos, &item)) {
         if (!IS_NUMBER(item)) return vm_error(vm, "sum expects numbers, got %s", value_type(item));

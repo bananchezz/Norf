@@ -1,0 +1,55 @@
+// Keep the algorithms and sizes in sync with compare.py.
+import "os"
+import "time"
+
+func counter(n) {
+    total := 0
+    for i := 0; i < n; i++ { total += i }
+    return total
+}
+
+func iterate(n) {
+    total := 0
+    for i in range(n) { total += i }
+    return total
+}
+
+func histogram(n) {
+    counts := {}
+    for i in range(n) {
+        key := i % 1000
+        counts[key] = counts.get(key, 0) + 1
+    }
+    return sum(counts.values())
+}
+
+func lists(n) {
+    items := []
+    for i in range(n) { items.append(i) }
+    return sum(items)
+}
+
+func text(n) {
+    chars := list("abёж🐾" * n)
+    return chars.count("ё")
+}
+
+func cycles(n) {
+    total := 0
+    for i in range(n) {
+        a := {"items": [i]}
+        a["cycle"] = a
+        total += a["items"][0]
+    }
+    return total
+}
+
+tasks := {"counter": counter, "range": iterate, "histogram": histogram,
+          "lists": lists, "text": text, "cycles": cycles}
+task := tasks[os.args[1]]
+size := int(os.args[2])
+start := time.clock()
+result := task(size)
+elapsed := time.clock() - start
+print(result, elapsed)
+input("") // Flush, then let the parent read peak RSS before exit.

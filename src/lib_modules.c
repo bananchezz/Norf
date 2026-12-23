@@ -259,6 +259,7 @@ bool stdlib_import(VM *vm, ObjString *name, Value *out) {
     else if (string_is(name, "json")) functions = json_functions;
     else if (string_is(name, "os")) functions = os_functions;
     else if (string_is(name, "io")) functions = io_functions;
+    else if (string_is(name, "http")) functions = http_functions;
     else return false;
 
     ObjMap *module = map_new(vm);

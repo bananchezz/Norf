@@ -1,0 +1,61 @@
+// In-process request routing. The caller supplies the path and method.
+// Paths are matched literally by segment; no percent decoding is performed.
+func new() {
+    routes := []
+    middleware := []
+
+    func use(hook) {
+        assert(type(hook) == "func", "expected middleware function")
+        middleware.append(hook)
+    }
+
+    func add(method, pattern, handler) {
+        assert(type(handler) == "func", "expected route handler")
+        assert(type(method) == "string" && len(method) > 0, "expected method")
+        assert(pattern.startswith("/") && "?" not in pattern, "expected route path")
+        names := {}
+        parts := pattern.split("/")
+        for segment in parts {
+            if segment.startswith(":") {
+                name := segment[1:]
+                assert(name && name not in names, "empty or duplicate route parameter")
+                names[name] = true
+            }
+        }
+        routes.append({"method": method.upper(), "parts": parts, "handler": handler})
+    }
+
+    func match(parts, path) {
+        if len(parts) != len(path) { return nil }
+        params := {}
+        for i, segment in parts {
+            if segment.startswith(":") {
+                if !path[i] { return nil }
+                params[segment[1:]] = path[i]
+            } else if segment != path[i] {
+                return nil
+            }
+        }
+        return params
+    }
+
+    func dispatch(request) {
+        method := request.method.upper()
+        path := request.path.split("?")[0].split("/")
+        for route in routes {
+            if route.method != method { continue }
+            params := match(route.parts, path)
+            if params == nil { continue }
+            // Avoid clashing with a user-supplied "copy" field.
+            req := dict(request)
+            req.params = params
+            for hook in middleware[:] {
+                response := hook(req)
+                if response != nil { return response }
+            }
+            return route.handler(req)
+        }
+        return {"status": 404, "body": "Not Found"}
+    }
+    return {"use": use, "add": add, "dispatch": dispatch}
+}

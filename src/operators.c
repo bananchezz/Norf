@@ -89,16 +89,19 @@ static bool repeat(VM *vm, Value v, int64_t n, Value *out) {
     if (n < 0 || !len) n = 0;
     if (len && (uint64_t)n > NORF_MAX_ITEMS / len) return vm_error(vm, "result too long");
     if (IS_LIST(v)) {
-        ObjList *l = list_new(vm);
-        for (int64_t i = 0; i < n; i++)
-            for (size_t j = 0; j < len; j++) list_push(l, AS_LIST(v)->items[j]);
+        ObjList *l = list_sized(vm, (size_t)n * len);
+        for (size_t i = 0; i < l->count; i += len)
+            memcpy(l->items + i, AS_LIST(v)->items, len * sizeof(Value));
         *out = OBJ_VAL(l);
     } else {
         size_t size = (size_t)n * len;
-        char *data = xrealloc(NULL, size);
-        for (size_t i = 0; i < size; i += len) memcpy(data + i, AS_STRING(v)->chars, len);
-        *out = OBJ_VAL(string_copy(vm, data, size));
-        free(data);
+        ObjString *base = AS_STRING(v);
+        ObjString *s = string_alloc(vm, size, base->count * (size_t)n);
+        if (size) memcpy(s->chars, base->chars, len);
+        // Double the filled prefix, avoiding millions of tiny memcpy calls.
+        for (size_t i = len; i < size; i *= 2)
+            memcpy(s->chars + i, s->chars, i < size - i ? i : size - i);
+        *out = OBJ_VAL(s);
     }
     return true;
 }
@@ -118,10 +121,11 @@ bool binary_op(VM *vm, OpCode op, Value a, Value b, Value *out) {
         return true;
     }
     if (op == OP_ADD && IS_LIST(a) && IS_LIST(b)) {
-        ObjList *x = AS_LIST(a), *y = AS_LIST(b), *l = list_new(vm);
+        ObjList *x = AS_LIST(a), *y = AS_LIST(b);
         if (x->count + y->count > NORF_MAX_ITEMS) return vm_error(vm, "list is too long");
-        for (size_t i = 0; i < x->count; i++) list_push(l, x->items[i]);
-        for (size_t i = 0; i < y->count; i++) list_push(l, y->items[i]);
+        ObjList *l = list_sized(vm, x->count + y->count);
+        if (x->count) memcpy(l->items, x->items, x->count * sizeof(Value));
+        if (y->count) memcpy(l->items + x->count, y->items, y->count * sizeof(Value));
         *out = OBJ_VAL(l);
         return true;
     }
@@ -130,11 +134,10 @@ bool binary_op(VM *vm, OpCode op, Value a, Value b, Value *out) {
         size_t n = x->length + y->length;
         if (n > NORF_MAX_ITEMS) return vm_error(vm, "string is too long");
         if (!x->length || !y->length) { *out = x->length ? a : b; return true; }
-        char *s = xrealloc(NULL, n);
-        memcpy(s, x->chars, x->length);
-        memcpy(s + x->length, y->chars, y->length);
-        *out = OBJ_VAL(string_copy(vm, s, n));
-        free(s);
+        ObjString *s = string_alloc(vm, n, x->count + y->count);
+        memcpy(s->chars, x->chars, x->length);
+        memcpy(s->chars + x->length, y->chars, y->length);
+        *out = OBJ_VAL(s);
         return true;
     }
     if (op == OP_MULTIPLY) {
@@ -226,8 +229,8 @@ bool get_slice(VM *vm, Value v, Value start, Value end, Value *out) {
     size_t lo = bound(start, n, 0), hi = bound(end, n, n);
     if (lo > hi) lo = hi;
     if (IS_LIST(v)) {
-        ObjList *l = list_new(vm);
-        for (size_t i = lo; i < hi; i++) list_push(l, AS_LIST(v)->items[i]);
+        ObjList *l = list_sized(vm, hi - lo);
+        if (l->count) memcpy(l->items, AS_LIST(v)->items + lo, l->count * sizeof(Value));
         *out = OBJ_VAL(l);
     } else {
         ObjString *s = AS_STRING(v);

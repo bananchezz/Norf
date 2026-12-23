@@ -1,18 +1,20 @@
 # Norf
 
+[English](README.en.md) · [Что изменилось в 0.2.0](CHANGELOG.md) · [Замеры](RELEASE_NOTES.md#производительность)
+
 Norf — небольшой язык для скриптов с динамическими типами. У него функции и циклы в стиле Go, списки, словари и срезы в духе Python. Интерпретатор на C11 компилирует исходный текст в байткод и выполняет его на стековой виртуальной машине. Память освобождает сборщик мусора.
 
-В версии **0.1.0** уже можно обрабатывать текст и JSON, читать файлы, писать свои модули и пробовать выражения в интерактивной консоли. Синтаксис и библиотека ещё могут измениться.
+В версии **0.2.0** уже можно обрабатывать текст и JSON, читать файлы, обращаться к HTTP API, подключать сторонние библиотеки и перехватывать ошибки. Синтаксис и библиотека ещё могут измениться.
 
-## Скачать Norf 0.1.0
+## Скачать Norf 0.2.0
 
-[Все файлы выпуска](https://github.com/bananchezz/Norf/releases/tag/v0.1.0) · [Инструкция по установке](INSTALL.md) · [Контрольные суммы](https://github.com/bananchezz/Norf/releases/download/v0.1.0/SHA256SUMS)
+[Все файлы выпуска](https://github.com/bananchezz/Norf/releases/tag/v0.2.0) · [Инструкция по установке](INSTALL.md) · [Контрольные суммы](https://github.com/bananchezz/Norf/releases/download/v0.2.0/SHA256SUMS)
 
 | Система | Готовый интерпретатор |
 | --- | --- |
-| Linux | [Intel и AMD x86-64](https://github.com/bananchezz/Norf/releases/download/v0.1.0/norf-0.1.0-linux-x86_64.tar.gz) · [ARM64](https://github.com/bananchezz/Norf/releases/download/v0.1.0/norf-0.1.0-linux-aarch64.tar.gz) |
-| Windows | [x64](https://github.com/bananchezz/Norf/releases/download/v0.1.0/norf-0.1.0-windows-x86_64.zip) |
-| macOS 12+ | [Apple Silicon](https://github.com/bananchezz/Norf/releases/download/v0.1.0/norf-0.1.0-macos-aarch64.tar.gz) · [Intel](https://github.com/bananchezz/Norf/releases/download/v0.1.0/norf-0.1.0-macos-x86_64.tar.gz) |
+| Linux | [Intel и AMD x86-64](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-linux-x86_64.tar.gz) · [ARM64](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-linux-aarch64.tar.gz) |
+| Windows | [x64](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-windows-x86_64.zip) |
+| macOS 12+ | [Apple Silicon](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-macos-aarch64.tar.gz) · [Intel](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-macos-x86_64.tar.gz) |
 
 В Linux и macOS команда `uname -m` покажет архитектуру. Для `x86_64` выберите сборку Intel и AMD, для `arm64` или `aarch64` выберите ARM64. Распакуйте архив перед запуском. Кнопка **Code → Download ZIP** скачивает исходный код для самостоятельной сборки.
 
@@ -32,7 +34,7 @@ norf --version
 norf main.norf
 ```
 
-Первая команда покажет `Norf 0.1.0`, вторая выведет `Привет, Norf!`.
+Первая команда покажет `Norf 0.2.0`, вторая выведет `Привет, Norf!`.
 
 Для [сборки из исходников](BUILDING.md) в Linux и macOS нужны компилятор C11 и Make. В корне проекта выполните `make`, затем `make test` и `./norf main.norf`. Для замеров процессорного времени на [циклах и словарях](benchmarks/workloads.norf) запустите `make bench`.
 
@@ -63,6 +65,21 @@ print(", ".join(leaders(scores, 8)))
 norf -e 'print(sum(range(1, 101)))'
 ```
 
+## Что нового в 0.2.0
+
+```go
+import "json"
+
+try {
+    config := json.loads("{}")
+    if "url" not in config { throw "Укажите адрес API" }
+} catch err {
+    print(err)
+}
+```
+
+Для сетевых запросов модуль `http` использует системную программу `curl`. Для управления зависимостями есть отдельная команда `norf-pkg` на Python 3.9+. Сам интерпретатор выполняет установленные пакеты самостоятельно.
+
 ## Документация
 
 | Задача | Где искать |
@@ -72,6 +89,9 @@ norf -e 'print(sum(range(1, 101)))'
 | Разобраться в типах, операторах, циклах и замыканиях | [Справочник языка](docs/language.md) |
 | Прочитать файл, разобрать JSON, отсортировать данные | [Стандартная библиотека](docs/library.md) |
 | Вынести код в отдельный файл | [Модули](docs/language.md#модули) |
+| Установить зависимости, сделать свой пакет | [Пакеты](docs/ecosystem.md#пакеты) |
+| Отправить запрос, обработать ошибку | [HTTP и HTTPS](docs/library.md#http-и-https) · [try/catch](docs/language.md#обработка-ошибок) |
+| Написать фреймворк или бота | [События, маршруты и Telegram](docs/ecosystem.md) |
 | Передать язык и программу другому разработчику | [Сборка и распространение](BUILDING.md) |
 
 ## Примеры для запуска
@@ -86,10 +106,11 @@ norf -e 'print(sum(range(1, 101)))'
 | [primes.norf](examples/primes.norf) | Решето Эратосфена |
 | [report.norf](examples/report.norf) | Подсчёт среднего по данным из JSON |
 | [convert.norf](examples/convert.norf) | Импорт функции из [локального модуля](examples/lib/units.norf) |
+| [telegram/main.norf](examples/telegram/main.norf) | [Эхо-бот с long polling](docs/ecosystem.md#бот-для-telegram), нужен токен |
 
-## Границы первой версии
+## Ограничения
 
-Norf использует собственный формат программ `.norf`. Пакеты Go и Python, статические типы Go, горутины, классы и обработчики исключений Python в этой версии не поддерживаются. Для запуска нужен интерпретатор Norf. Встроенные модули имеют доступ к файлам и переменным окружения текущего процесса. Запускайте только код, которому доверяете.
+Norf использует собственный формат программ `.norf`. Пакеты Go и Python, статические типы Go, горутины, async/await и классы в этой версии не поддерживаются. Для запуска нужен интерпретатор Norf. Встроенные модули имеют доступ к сети, файлам и переменным окружения текущего процесса. Запускайте только код, которому доверяете.
 
 ## Лицензия
 

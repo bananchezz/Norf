@@ -17,7 +17,7 @@ bool vm_error(VM *vm, const char *format, ...) {
 }
 
 void vm_init(VM *vm, int argc, char **argv) {
-    *vm = (VM){.argc = argc, .argv = argv, .next_gc = 1024 * 1024};
+    *vm = (VM){.argc = argc, .argv = argv, .next_gc = 512 * 1024};
     vm->globals = map_new(vm);
     vm->builtins = map_new(vm);
     vm->modules = map_new(vm);
@@ -37,11 +37,18 @@ void define_native(VM *vm, ObjMap *map, const char *name, NativeFn fn) {
     map_set(map, OBJ_VAL(key), native(vm, key, fn, NIL_VAL));
 }
 
-static bool property(VM *vm, Value v, ObjString *key, Value *out) {
+static inline void push(VM *vm, Value value);
+
+static bool property(VM *vm, Value v, ObjString *key, bool direct, Value *out) {
     if (IS_MAP(v) && map_get(AS_MAP(v), OBJ_VAL(key), out)) return true;
     NativeFn fn = IS_MAP(v) && AS_MAP(v)->module ? NULL : stdlib_method(v, key);
     if (!fn) return vm_error(vm, "unknown property '%s' on %s", key->chars, value_type(v));
-    *out = native(vm, key, fn, v);
+    if (direct) {
+        // Keep the receiver on the VM stack while evaluating arguments.
+        // Extracting a method as a first-class value still allocates a binding.
+        push(vm, v);
+        *out = (Value){.type = VAL_METHOD, .as.method = fn};
+    } else *out = native(vm, key, fn, v);
     return true;
 }
 
@@ -94,11 +101,14 @@ static void close_from(VM *vm, size_t first) {
 static bool call(VM *vm, int argc) {
     size_t base = vm->top - (size_t)argc - 1;
     Value callee = vm->stack[base];
-    if (OBJ_IS(callee, OBJ_NATIVE)) {
-        ObjNative *fn = (ObjNative *)AS_OBJ(callee);
+    if (callee.type == VAL_METHOD || OBJ_IS(callee, OBJ_NATIVE)) {
+        bool direct = callee.type == VAL_METHOD;
+        ObjNative *n = direct ? NULL : (ObjNative *)AS_OBJ(callee);
+        NativeFn fn = direct ? callee.as.method : n->fn;
+        Value receiver = direct ? vm->stack[base - 1] : n->receiver;
         Value result = NIL_VAL;
-        if (!fn->fn(vm, fn->receiver, argc, vm->stack + base + 1, &result)) return false;
-        vm->top = base;
+        if (!fn(vm, receiver, argc, vm->stack + base + 1, &result)) return false;
+        vm->top = direct ? base - 1 : base;
         push(vm, result);
         return !vm->error[0];
     }
@@ -175,20 +185,91 @@ static ObjString *resolve_path(VM *vm, const char *from, const char *file) {
     return path;
 }
 
+static bool separator(char c) {
+#ifdef _WIN32
+    return c == '/' || c == '\\';
+#else
+    return c == '/';
+#endif
+}
+
+static bool package_name(ObjString *name) {
+    if (!name->length || name->length > 64) return false;
+    for (size_t i = 0; i < name->length; i++) {
+        char c = name->chars[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' ||
+            (i && c >= '0' && c <= '9')) continue;
+        return false;
+    }
+    return true;
+}
+
+// Look next to the importing file first, then walk up to and including the
+// nearest manifest. A dependency may have its own private package tree.
+static ObjString *package_path(VM *vm, ObjString *from, ObjString *name) {
+    if (!package_name(name)) return NULL;
+    bool interactive = string_is(from, "<eval>") || string_is(from, "<stdin>") ||
+                       string_is(from, "<repl>");
+    char *dir = norf_realpath(interactive ? "." : from->chars);
+    if (!dir) return NULL;
+    size_t n = strlen(dir);
+    if (!interactive) {
+        while (n && !separator(dir[n - 1])) n--;
+    }
+    if (n && separator(dir[n - 1])) n--;
+    size_t root = 0;
+#ifdef _WIN32
+    // Do not walk above a UNC share and turn a package name into a share.
+    if (n >= 2 && separator(dir[0]) && separator(dir[1])) {
+        root = 2;
+        while (root < n && !separator(dir[root])) root++;
+        if (root < n) root++;
+        while (root < n && !separator(dir[root])) root++;
+    }
+#endif
+    size_t room = sizeof "/norf_modules//main.norf" + name->length;
+    dir = xrealloc(dir, n + room);
+    ObjString *found = NULL;
+    for (;;) {
+        snprintf(dir + n, room, "/norf_modules/%s/main.norf", name->chars);
+        if (norf_exists(dir)) {
+            found = resolve_path(vm, "", dir);
+            break;
+        }
+        strcpy(dir + n, "/norf.json");
+        if (n <= root || norf_exists(dir)) break;
+        while (n && !separator(dir[n - 1])) n--;
+        if (!n) break;
+        n--;
+    }
+    free(dir);
+    return found;
+}
+
 // Module initialization is a normal bytecode call. A nil cache entry denotes
 // a module in progress, replaced with its namespace by OP_RETURN.
 static bool import_module(VM *vm, ObjString *from, ObjString *name) {
-    bool file = name->length > 5 && !strcmp(name->chars + name->length - 5, ".norf");
-    ObjString *key = file ? resolve_path(vm, from->chars, name->chars) : name;
     Value module;
+    ObjString *key;
+    if (name->length > 5 && !strcmp(name->chars + name->length - 5, ".norf")) {
+        key = resolve_path(vm, from->chars, name->chars);
+    } else {
+        // Built-ins cannot be shadowed by a local package.
+        if (map_get(vm->modules, OBJ_VAL(name), &module)) {
+            push(vm, module);
+            return true;
+        }
+        if (stdlib_import(vm, name, &module)) {
+            map_set(vm->modules, OBJ_VAL(name), module);
+            push(vm, module);
+            return true;
+        }
+        if (vm->error[0]) return false;
+        key = package_path(vm, from, name);
+        if (!key) return vm_error(vm, "unknown module '%s'", name->chars);
+    }
     if (map_get(vm->modules, OBJ_VAL(key), &module)) {
         if (IS_NIL(module)) return vm_error(vm, "circular import of '%s'", key->chars);
-        push(vm, module);
-        return true;
-    }
-    if (!file) {
-        if (!stdlib_import(vm, name, &module)) return vm_error(vm, "unknown module '%s'", name->chars);
-        map_set(vm->modules, OBJ_VAL(key), module);
         push(vm, module);
         return true;
     }
@@ -220,7 +301,7 @@ static inline Value constant(CallFrame *f) {
     return f->closure->function->chunk.constants[word(f)];
 }
 
-static bool execute(VM *vm) {
+static bool dispatch(VM *vm, ObjString **thrown) {
     while (vm->frame_count) {
         if (vm->error[0]) return false;
         if (vm->allocated > vm->next_gc) gc_collect(vm);
@@ -240,7 +321,31 @@ static bool execute(VM *vm) {
             push(vm, peek(vm, 1));
             break;
         case OP_GET_LOCAL: push(vm, vm->stack[f->base + word(f)]); break;
-        case OP_SET_LOCAL: vm->stack[f->base + word(f)] = peek(vm, 0); break;
+        // Assignment is a statement. Stores consume their operand.
+        case OP_SET_LOCAL: vm->stack[f->base + word(f)] = pop(vm); break;
+        case OP_ADD_LOCAL: case OP_ADD_CONSTANT: {
+            Value *dst = &vm->stack[f->base + word(f)];
+            b = op == OP_ADD_LOCAL ? vm->stack[f->base + word(f)] : constant(f);
+            if (IS_INT(*dst) && IS_INT(b)) {
+                int64_t next;
+                if (!int_add(AS_INT(*dst), AS_INT(b), &next))
+                    return vm_error(vm, "integer overflow");
+                dst->as.integer = next;
+            } else if (!binary_op(vm, OP_ADD, *dst, b, dst)) return false;
+            break;
+        }
+        case OP_TEST_LT_LOCAL: case OP_TEST_LT_CONSTANT: {
+            a = vm->stack[f->base + word(f)];
+            b = op == OP_TEST_LT_LOCAL ? vm->stack[f->base + word(f)] : constant(f);
+            int offset = word(f);
+            if (IS_INT(a) && IS_INT(b)) {
+                if (AS_INT(a) >= AS_INT(b)) f->ip += offset;
+            } else {
+                if (!binary_op(vm, OP_LESS, a, b, &result)) return false;
+                if (!AS_BOOL(result)) f->ip += offset;
+            }
+            break;
+        }
         case OP_GET_GLOBAL:
             a = constant(f);
             if (!map_get(globals, a, &result) && !map_get(vm->builtins, a, &result))
@@ -250,15 +355,14 @@ static bool execute(VM *vm) {
         case OP_DEFINE_GLOBAL: map_set(globals, constant(f), pop(vm)); break;
         case OP_SET_GLOBAL:
             a = constant(f);
-            if (!map_get(globals, a, NULL))
+            if (!map_update(globals, a, pop(vm)))
                 return vm_error(vm, "undefined variable '%s'", AS_STRING(a)->chars);
-            map_set(globals, a, peek(vm, 0));
             break;
         case OP_GET_UPVALUE: case OP_SET_UPVALUE: {
             ObjUpvalue *u = f->closure->upvalues[*f->ip++];
             Value *slot = u->slot == SIZE_MAX ? &u->closed : &vm->stack[u->slot];
             if (op == OP_GET_UPVALUE) push(vm, *slot);
-            else *slot = peek(vm, 0);
+            else *slot = pop(vm);
             break;
         }
         case OP_CLOSE_UPVALUE:
@@ -271,16 +375,15 @@ static bool execute(VM *vm) {
             if (!get_index(vm, a, b, &result)) return false;
             push(vm, result);
             break;
-        case OP_GET_PROPERTY:
+        case OP_GET_PROPERTY: case OP_GET_METHOD:
             a = constant(f);
-            if (!property(vm, pop(vm), AS_STRING(a), &result)) return false;
+            if (!property(vm, pop(vm), AS_STRING(a), op == OP_GET_METHOD, &result)) return false;
             push(vm, result);
             break;
         case OP_SET_INDEX: case OP_SET_PROPERTY:
             result = pop(vm);
             b = op == OP_SET_INDEX ? pop(vm) : constant(f);
             if (!set_index(vm, pop(vm), b, result)) return false;
-            push(vm, result);
             break;
         case OP_SLICE:
             b = pop(vm);
@@ -290,8 +393,8 @@ static bool execute(VM *vm) {
             break;
         case OP_LIST: {
             size_t base = vm->top - word(f);
-            ObjList *l = list_new(vm);
-            for (size_t i = base; i < vm->top; i++) list_push(l, vm->stack[i]);
+            ObjList *l = list_sized(vm, vm->top - base);
+            if (l->count) memcpy(l->items, vm->stack + base, l->count * sizeof(Value));
             vm->top = base;
             push(vm, OBJ_VAL(l));
             break;
@@ -381,7 +484,15 @@ static bool execute(VM *vm) {
             int count = *f->ip++;
             int offset = word(f);
             ObjIterator *it = (ObjIterator *)AS_OBJ(peek(vm, 0));
-            if (!iter_next(vm, it->iterable, &it->position, &a)) {
+            if (IS_RANGE(it->iterable)) {
+                ObjRange *r = AS_RANGE(it->iterable);
+                if (it->index >= r->count) { f->ip += offset; break; }
+                a = range_at(r, it->index);
+            } else if (IS_LIST(it->iterable)) {
+                ObjList *l = AS_LIST(it->iterable);
+                if (it->index >= l->count) { f->ip += offset; break; }
+                a = l->items[it->index];
+            } else if (!iter_next(vm, it->iterable, &it->position, &a)) {
                 f->ip += offset;
                 break;
             }
@@ -398,6 +509,9 @@ static bool execute(VM *vm) {
         case OP_IMPORT:
             if (!import_module(vm, f->closure->function->path, AS_STRING(constant(f)))) return false;
             break;
+        case OP_THROW:
+            *thrown = value_string(vm, pop(vm), false);
+            return false;
         case OP_ECHO:
             a = pop(vm);
             if (!IS_NIL(a)) puts(value_string(vm, a, true)->chars);
@@ -405,6 +519,50 @@ static bool execute(VM *vm) {
         }
     }
     return !vm->error[0];
+}
+
+// The failing instruction, or the call/import that entered the next frame,
+// belongs to the protected range if its final byte is inside that range.
+// Normal returns, break and continue never have to maintain a handler stack.
+static bool recover(VM *vm, ObjString *thrown) {
+    for (int i = vm->frame_count - 1; i >= 0; i--) {
+        CallFrame *frame = &vm->frames[i];
+        Chunk *code = &frame->closure->function->chunk;
+        ptrdiff_t pos = frame->ip - code->code - 1;
+        for (ExceptionHandler *h = code->handlers; h; h = h->next) {
+            if (pos < h->begin || pos >= h->end) continue;
+            // Keep the receiver's locals. Close escaped references before
+            // reusing abandoned stack slots, including the caught error slot.
+            size_t top = frame->base + (size_t)h->locals;
+            close_from(vm, top);
+            while (vm->frame_count > i + 1) {
+                CallFrame *failed = &vm->frames[--vm->frame_count];
+                if (failed->import_path)
+                    map_delete(vm->modules, OBJ_VAL(failed->import_path));
+            }
+            vm->top = top;
+            if (!thrown || vm->error[0]) {
+                const char *msg = vm->error[0] ? vm->error : "runtime error";
+                if (!utf8_valid(msg, strlen(msg))) msg = "invalid UTF-8 in error message";
+                thrown = string_cstr(vm, msg);
+            }
+            vm->error[0] = 0;
+            push(vm, OBJ_VAL(thrown));
+            frame->ip = code->code + h->target;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool execute(VM *vm) {
+    for (;;) {
+        ObjString *thrown = NULL;
+        if (dispatch(vm, &thrown)) return true;
+        if (recover(vm, thrown)) continue;
+        if (thrown) vm_error(vm, "%s", thrown->length ? thrown->chars : "empty exception");
+        return false;
+    }
 }
 
 static void report_error(VM *vm) {
@@ -415,7 +573,7 @@ static void report_error(VM *vm) {
         ptrdiff_t pos = frame->ip - fn->chunk.code;
         if (i >= vm->frame_count - 12 || i < 3)
             fprintf(stderr, "  at %s (%s:%d)\n", fn->name->chars, fn->path->chars,
-                    fn->chunk.lines[pos ? pos - 1 : 0]);
+                    chunk_line(&fn->chunk, pos ? (int)pos - 1 : 0));
         else if (i == 3) fprintf(stderr, "  ... %d more frames\n", vm->frame_count - 15);
         if (frame->import_path) map_delete(vm->modules, OBJ_VAL(frame->import_path));
     }

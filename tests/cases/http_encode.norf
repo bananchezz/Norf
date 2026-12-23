@@ -1,0 +1,2 @@
+import "http"
+print(http.encode("a b?x=ёж&"))

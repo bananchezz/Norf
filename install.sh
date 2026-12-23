@@ -70,6 +70,18 @@ case $version in 'Norf '[0-9]*) ;; *) die 'Unexpected Norf version output.' ;; e
 if [ ! -x "$target" ] || ! cmp -s "$tmp" "$target"; then
     mv -f "$tmp" "$target"
 fi
+# Reuse the temporary path after moving the interpreter, never the live file.
+if [ -f "$source_dir/norf-pkg" ]; then
+    pkg="$bindir/norf-pkg"
+    if [ -L "$pkg" ] || { [ -e "$pkg" ] && [ ! -f "$pkg" ]; }; then
+        die "Refusing to overwrite $pkg"
+    fi
+    rm -f "$tmp"
+    tmp=$(mktemp "$bindir/.norf-pkg.XXXXXXXX")
+    cp "$source_dir/norf-pkg" "$tmp"
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$pkg"
+fi
 printf '%s installed at %s\n' "$version" "$target"
 
 case :${PATH-}: in

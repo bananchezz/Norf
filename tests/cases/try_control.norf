@@ -1,0 +1,43 @@
+func choose(n) {
+    try {
+        if n < 0 { throw "negative" }
+        return n
+    } catch reason {
+        return reason
+    }
+}
+assert(choose(5) == 5 && choose(-1) == "negative")
+try {
+    for i in range(5000) {
+        try {
+            if i == 4999 { break }
+            continue
+        } catch stale {
+            print("stale inner handler", stale)
+        }
+    }
+    throw "outer"
+} catch msg {
+    assert(msg == "outer")
+    print(msg)
+}
+
+seen := []
+for i in range(10) {
+    try { throw i } catch err {
+        if i % 2 == 0 { continue }
+        if i == 5 { break }
+        seen.append(err)
+    }
+}
+print(seen)
+try {
+    try { throw "first" } catch err {
+        throw err + " and second"
+    }
+} catch err {
+    print(err)
+}
+try { throw "one\0two" } catch reason { assert(len(reason) == 7) }
+try { throw "a" * 10000 } catch reason { assert(len(reason) == 10000) }
+try { print("happy") } catch err { print("failure") }

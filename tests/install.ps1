@@ -28,7 +28,13 @@ try {
     try { & $installer -NoPath } catch { $missing = $_.Exception.Message -like 'Missing *' }
     if (!$missing) { throw 'Expected an error for a missing executable.' }
     Copy-Item -LiteralPath $Binary -Destination (Join-Path $temp 'norf.exe')
+    foreach ($tool in 'norf-pkg', 'norf-pkg.cmd') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "..\$tool") -Destination $temp
+    }
     & $installer -NoPath
+    foreach ($tool in 'norf-pkg', 'norf-pkg.cmd') {
+        if (!(Test-Path -LiteralPath (Join-Path $bin $tool))) { throw "Missing $tool" }
+    }
     $exe = Join-Path $bin 'norf.exe'
     $version = & $exe --version
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^Norf ') { throw 'Default installation failed.' }

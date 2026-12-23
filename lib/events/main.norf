@@ -1,0 +1,49 @@
+// Each bus owns an independent set of subscriptions.
+func bus() {
+    listeners := {}
+
+    func off(event, callback) {
+        if event not in listeners { return false }
+        entries := listeners[event]
+        for i, sub in entries {
+            if sub.callback == callback {
+                sub.detached = true
+                entries.pop(i)
+                if !entries { listeners.pop(event) }
+                return true
+            }
+        }
+        return false
+    }
+
+    func subscribe(event, callback, single) {
+        assert(type(event) == "string" && len(event) > 0, "expected event name")
+        assert(type(callback) == "func", "expected event callback")
+        if event not in listeners { listeners[event] = [] }
+        for sub in listeners[event] {
+            if sub.callback == callback { return false }
+        }
+        listeners[event].append({"callback": callback, "single": single, "fired": false, "detached": false})
+        return true
+    }
+
+    func on(event, callback) { return subscribe(event, callback, false) }
+    func once(event, callback) { return subscribe(event, callback, true) }
+
+    func emit(event, payload) {
+        results := []
+        if event not in listeners { return results }
+        // Each delivery sees a snapshot. Remove one-shot subscriptions before
+        // calling user code so that recursive delivery cannot run them twice.
+        for sub in listeners[event][:] {
+            if sub.single {
+                if sub.fired { continue }
+                sub.fired = true
+                if !sub.detached { off(event, sub.callback) }
+            }
+            results.append(sub.callback(payload))
+        }
+        return results
+    }
+    return {"on": on, "once": once, "off": off, "emit": emit}
+}

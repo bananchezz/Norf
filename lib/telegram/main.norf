@@ -1,0 +1,65 @@
+// Telegram Bot API JSON transport: https://core.telegram.org/bots/api
+import "http"
+import "json"
+
+func endpoint(token, port) {
+    // Loopback tests never include a real token in the URL.
+    if port != nil {
+        assert(type(port) == "int" && port >= 1 && port <= 65535, "invalid test port")
+        return "http://127.0.0.1:" + str(port) + "/bottest-token/"
+    }
+    assert(type(token) == "string", "set TELEGRAM_BOT_TOKEN first")
+    parts := token.split(":")
+    assert(len(parts) == 2 && parts[0] && parts[1], "invalid bot token")
+    for ch in parts[0] {
+        assert(ch in "0123456789", "invalid bot token")
+    }
+    for ch in parts[1] {
+        assert(ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", "invalid bot token")
+    }
+    return "https://api.telegram.org/bot" + token + "/"
+}
+
+func create(token, port) {
+    base := endpoint(token, port)
+
+    func call(method, data) {
+        assert(type(method) == "string" && method, "expected Telegram method")
+        for ch in method {
+            assert(ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "invalid method")
+        }
+        body := json.dumps(data)
+        var response
+        try {
+            response = http.post(base + method, body, {
+                "headers": {"Content-Type": "application/json"},
+                "timeout": 35
+            })
+        } catch err {
+            // The token is part of the URL. Do not echo transport details.
+            throw "Telegram transport failure"
+        }
+        if response.status != 200 {
+            throw "Telegram HTTP " + str(response.status)
+        }
+        reply := json.loads(response.body)
+        if reply.get("ok") != true { throw "Telegram API rejected " + method }
+        return reply.result
+    }
+
+    func getUpdates(offset, timeout) {
+        assert(type(timeout) == "int" && timeout >= 0 && timeout <= 30, "invalid polling timeout")
+        return call("getUpdates", {"offset": offset, "timeout": timeout})
+    }
+
+    func sendMessage(chatID, text) {
+        return call("sendMessage", {"chat_id": chatID, "text": text})
+    }
+
+    func getMe() { return call("getMe", {}) }
+
+    return {"getUpdates": getUpdates, "sendMessage": sendMessage, "getMe": getMe, "call": call}
+}
+
+func client(token) { return create(token, nil) }
+func testClient(port) { return create(nil, port) }

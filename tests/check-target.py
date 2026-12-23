@@ -43,7 +43,7 @@ for folder in ("tests/cases", "examples"):
         count += 1
 print(f"Target programs and examples passed: {count}", flush=True)
 
-verify(["--version"], b"Norf 0.1.0\n")
+verify(["--version"], b"Norf 0.2.0\n")
 verify(["main.norf"], (root / "tests/examples/hello.out").read_bytes().replace(b"\r\n", b"\n"))
 with tempfile.TemporaryDirectory() as work:
     folder = pathlib.Path(work) / "Проверка с пробелами"

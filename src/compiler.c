@@ -406,6 +406,18 @@ static void access_op(Parser *p, OpCode opcode, int operand) {
     }
 }
 
+// Only rewind whole instructions from a known expression boundary. No
+// branches or closure metadata are allowed in the patterns fused below.
+static void rewind_code(Chunk *c, int start) {
+    c->count = start;
+    while (c->line_count && c->lines[c->line_count - 1].offset >= start)
+        c->line_count--;
+}
+
+static int operand_at(const uint8_t *code) {
+    return (code[1] << 8) | code[2];
+}
+
 // Read, write or update a target. A compound update must evaluate both
 // the receiver and any index expression exactly once.
 static bool access_target(Parser *p, bool writable, OpCode get, OpCode set, int operand) {
@@ -415,6 +427,7 @@ static bool access_target(Parser *p, bool writable, OpCode get, OpCode set, int 
         return false;
     }
     Token op = advance(p);
+    int start = chunk(p)->count;
     if (op.kind != TK_ASSIGN) {
         if (get == OP_GET_INDEX) emit(p, OP_DUP2);
         if (get == OP_GET_PROPERTY) emit(p, OP_DUP);
@@ -424,6 +437,19 @@ static bool access_target(Parser *p, bool writable, OpCode get, OpCode set, int 
         literal(p, INT_VAL(1));
     else
         expression(p);
+    Chunk *c = chunk(p);
+    if (get == OP_GET_LOCAL && (op.kind == TK_INCREMENT || op.kind == TK_PLUS_ASSIGN) &&
+        c->count == start + 6) {
+        const uint8_t *rhs = c->code + start + 3;
+        if (*rhs == OP_GET_LOCAL || *rhs == OP_CONSTANT) {
+            int index = operand_at(rhs);
+            OpCode add = *rhs == OP_GET_LOCAL ? OP_ADD_LOCAL : OP_ADD_CONSTANT;
+            rewind_code(c, start);
+            instruction(p, add, operand);
+            word(p, index);
+            return true;
+        }
+    }
     if (op.kind != TK_ASSIGN) emit(p, (int)arithmetic(p, op));
     access_op(p, set, operand);
     return true;
@@ -530,6 +556,10 @@ static bool infix(Parser *p, Precedence level, bool writable) {
         case TK_DOT: {
             Token name = consume(p, TK_IDENTIFIER, "expected property name after '.'");
             int key = constant(p, OBJ_VAL(copy_name(p, name)));
+            if (check(p, TK_LPAREN) && !p->current.newline) {
+                instruction(p, OP_GET_METHOD, key);
+                break;
+            }
             return access_target(p, writable, OP_GET_PROPERTY, OP_SET_PROPERTY, key);
         }
         case TK_LBRACKET: return subscript(p, writable);
@@ -586,7 +616,8 @@ static void finish_function(Parser *p) {
     emit(p, OP_RETURN);
     Chunk *code = chunk(p);
     obj_grow(&p->compiler->function->obj,
-             (size_t)code->capacity * (sizeof *code->code + sizeof *code->lines) +
+             (size_t)code->capacity * sizeof *code->code +
+             (size_t)code->line_capacity * sizeof *code->lines +
              (size_t)code->constant_capacity * sizeof *code->constants);
 }
 
@@ -657,7 +688,7 @@ static void if_statement(Parser *p) {
     begin_scope(p);
     Simple init = simple(p);
     if (match(p, TK_SEMICOLON)) {
-        if (init != SIMPLE_BINDING) emit(p, OP_POP);
+        if (init == SIMPLE_VALUE) emit(p, OP_POP);
         expression(p);
     } else if (init != SIMPLE_VALUE) {
         fail(p, p->current, "expected ';' and condition after if initializer");
@@ -730,7 +761,7 @@ static void conditional_loop(Parser *p, Loop *loop) {
         } else {
             Simple kind = simple(p);
             if (match(p, TK_SEMICOLON)) {
-                if (kind != SIMPLE_BINDING) emit(p, OP_POP);
+                if (kind == SIMPLE_VALUE) emit(p, OP_POP);
                 three_parts = true;
             } else {
                 if (kind != SIMPLE_VALUE)
@@ -749,7 +780,20 @@ static void conditional_loop(Parser *p, Loop *loop) {
     }
 
     int done = 0;
-    if (has_test) {
+    Chunk *c = chunk(p);
+    bool fused = has_test && c->count == test + 7 &&
+                 c->code[test] == OP_GET_LOCAL &&
+                 (c->code[test + 3] == OP_GET_LOCAL || c->code[test + 3] == OP_CONSTANT) &&
+                 c->code[test + 6] == OP_LESS;
+    if (fused) {
+        int a = operand_at(c->code + test);
+        int b = operand_at(c->code + test + 3);
+        OpCode op = c->code[test + 3] == OP_GET_LOCAL ? OP_TEST_LT_LOCAL : OP_TEST_LT_CONSTANT;
+        rewind_code(c, test);
+        instruction(p, op, a);
+        word(p, b);
+        done = placeholder(p);
+    } else if (has_test) {
         done = jump(p, OP_JUMP_IF_FALSE);
         emit(p, OP_POP);
     }
@@ -757,9 +801,10 @@ static void conditional_loop(Parser *p, Loop *loop) {
     if (three_parts && !check(p, TK_LBRACE)) {
         int start = jump(p, OP_JUMP);
         loop->resume = chunk(p)->count;
-        if (simple(p) == SIMPLE_BINDING)
+        Simple step = simple(p);
+        if (step == SIMPLE_BINDING)
             fail(p, p->previous, "cannot declare variables in loop step");
-        emit(p, OP_POP);
+        if (step == SIMPLE_VALUE) emit(p, OP_POP);
         repeat(p, test);
         patch(p, start);
     }
@@ -767,7 +812,7 @@ static void conditional_loop(Parser *p, Loop *loop) {
     repeat(p, loop->resume);
     if (has_test) {
         patch(p, done);
-        emit(p, OP_POP);
+        if (!fused) emit(p, OP_POP);
     }
 }
 
@@ -807,6 +852,44 @@ static void return_statement(Parser *p) {
     if (terminator(p)) emit(p, OP_NIL);
     else expression(p);
     emit(p, OP_RETURN);
+}
+
+static void try_statement(Parser *p) {
+    advance(p);
+    Chunk *code = chunk(p);
+    ExceptionHandler *handler = xrealloc(NULL, sizeof *handler);
+    *handler = (ExceptionHandler){
+        .begin = code->count, .locals = p->compiler->count, .next = code->handlers
+    };
+    code->handlers = handler;
+    obj_grow(&p->compiler->function->obj, sizeof *handler);
+    block(p);
+    handler->end = code->count;
+    int done = jump(p, OP_JUMP);
+
+    if (!check(p, TK_IDENTIFIER) || !spelled(p->current, "catch"))
+        fail(p, p->current, "expected 'catch' after try block");
+    advance(p);
+    Token name = consume(p, TK_IDENTIFIER, "expected error name after 'catch'");
+    handler->target = code->count;
+    begin_scope(p);
+    add_local(p, name);  // VM pushes the error message when transferring control.
+    body(p);
+    end_scope(p);
+    patch(p, done);
+}
+
+// Treat these words contextually, so existing variable and property names
+// remain usable. A throw statement always has an operand on the same line.
+static bool starts_throw(Parser *p) {
+    if (!check(p, TK_IDENTIFIER) || !spelled(p->current, "throw")) return false;
+    Token next = lookahead(p);
+    // Keep calls and indexing of pre-existing identifiers like throw(x).
+    if ((next.kind == TK_LPAREN || next.kind == TK_LBRACKET) &&
+        next.start == p->current.start + p->current.length) return false;
+    return !next.newline && next.kind != TK_END && next.kind != TK_RBRACE &&
+           next.kind != TK_SEMICOLON && next.kind != TK_DECLARE && next.kind != TK_DOT &&
+           !(next.kind >= TK_ASSIGN && next.kind <= TK_DECREMENT);
 }
 
 static Token inferred_name(Parser *p, Token path, ObjString *module) {
@@ -867,12 +950,18 @@ static void declaration(Parser *p) {
         loop_control(p);
     } else if (match(p, TK_RETURN)) {
         return_statement(p);
+    } else if (check(p, TK_IDENTIFIER) && spelled(p->current, "try") &&
+               lookahead(p).kind == TK_LBRACE) {
+        try_statement(p);
+    } else if (starts_throw(p)) {
+        advance(p);
+        expression(p);
+        emit(p, OP_THROW);
     } else {
         Simple kind = simple(p);
         bool echo = p->vm->repl && p->vm->frame_count == 0 &&
                     !p->compiler->parent && p->compiler->depth == 0;
-        if (kind != SIMPLE_BINDING)
-            emit(p, echo && kind == SIMPLE_VALUE ? OP_ECHO : OP_POP);
+        if (kind == SIMPLE_VALUE) emit(p, echo ? OP_ECHO : OP_POP);
     }
     if (!terminator(p)) fail(p, p->current, "expected newline or ';' after statement");
     p->nesting--;

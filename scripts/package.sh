@@ -15,15 +15,28 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/norf-dist.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 root=$tmp/$name
+export LC_ALL=C COPYFILE_DISABLE=1
+pack_tar() {
+    if tar --version | grep -q 'GNU tar'; then
+        tar --sort=name --owner=0 --group=0 --numeric-owner --format=ustar -czf "$1" "$2"
+    else
+        tar --uid 0 --gid 0 --uname root --gname root --format ustar -czf "$1" "$2"
+    fi
+}
 mkdir "$root" "$root/src" "$tmp/archives"
-cp -R .github .gitignore .gitattributes Makefile CMakeLists.txt README.md BUILDING.md \
-    INSTALL.md RELEASE_NOTES.md LICENSE third_party main.norf install.sh install.ps1 \
+cp -R .github .gitignore .gitattributes Makefile CMakeLists.txt README.md README.en.md CHANGELOG.md BUILDING.md \
+    INSTALL.md RELEASE_NOTES.md LICENSE third_party main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib \
     docs examples tests benchmarks scripts "$root/"
 cp src/*.c src/*.h "$root/src/"
+chmod 755 "$root/norf-pkg" "$root/install.sh"
+if find "$root" \( -type l -o -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'norf_modules' -o -name '__pycache__' \) -print | grep -q .; then
+    echo "Refusing to package links, secrets or generated files" >&2
+    exit 1
+fi
 (
     cd "$tmp"
-    tar -czf "archives/$name-src.tar.gz" "$name"
-    if command -v zip >/dev/null 2>&1; then zip -qr "archives/$name-src.zip" "$name"; fi
+    pack_tar "archives/$name-src.tar.gz" "$name"
+    if command -v zip >/dev/null 2>&1; then zip -Xqr "archives/$name-src.zip" "$name"; fi
 )
 
 package() {
@@ -38,9 +51,9 @@ package() {
     (
         cd "$tmp"
         if [ "$exe" = norf.exe ]; then
-            zip -qr "archives/$target.zip" "$target"
+            zip -Xqr "archives/$target.zip" "$target"
         else
-            tar -czf "archives/$target.tar.gz" "$target"
+            pack_tar "archives/$target.tar.gz" "$target"
         fi
     )
 }

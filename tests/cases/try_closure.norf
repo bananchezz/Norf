@@ -1,0 +1,35 @@
+saved := []
+func deep(n) {
+    value := n * 2
+    saved.append(func() { return value })
+    if n > 0 { return deep(n - 1) }
+    throw "unwind"
+}
+func exercise() {
+    kept := 0
+    inc := func() { kept++ }
+    try {
+        child := "inside"
+        saved.append(func() { return child })
+        inc()
+        deep(200)
+    } catch reason {
+        saved.append(func() { return reason })
+        inc()
+    }
+    return kept
+}
+print(exercise())
+for i in range(20000) {
+    try {
+        throw "gc " + str(i)
+    } catch err {
+        assert(err.startswith("gc "))
+    }
+}
+print(saved[0](), saved[1](), saved[-2](), saved[-1]())
+
+func recurse() { recurse() }
+try { recurse() } catch err { print("stack overflow" in err) }
+func final() { return "still running" }
+print(final())

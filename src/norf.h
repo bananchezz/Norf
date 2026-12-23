@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define NORF_VERSION "0.1.0"
+#define NORF_VERSION "0.2.0"
 #define NORF_MAX_ITEMS 16777216
 #define NORF_MAX_FRAMES 512
 
@@ -22,11 +22,14 @@ typedef struct ObjUpvalue ObjUpvalue;
 typedef struct ObjNative ObjNative;
 typedef struct ObjIterator ObjIterator;
 
-typedef enum { VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_OBJ } ValueType;
-typedef struct {
+typedef struct Value Value;
+typedef bool (*NativeFn)(VM *, Value, int, Value *, Value *);
+// VAL_METHOD exists only in temporary call slots, never in user data.
+typedef enum { VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_OBJ, VAL_METHOD } ValueType;
+struct Value {
     ValueType type;
-    union { bool boolean; int64_t integer; double number; Obj *obj; } as;
-} Value;
+    union { bool boolean; int64_t integer; double number; Obj *obj; NativeFn method; } as;
+};
 
 #define NIL_VAL        ((Value){.type = VAL_NIL})
 #define BOOL_VAL(b)    ((Value){.type = VAL_BOOL, .as.boolean = (b)})
@@ -62,13 +65,23 @@ typedef enum {
     OP_SUBTRACT, OP_MULTIPLY, OP_DIVIDE, OP_MODULO, OP_POWER, OP_NEGATE, OP_NOT,
     OP_EQUAL, OP_NOT_EQUAL, OP_GREATER, OP_GREATER_EQUAL, OP_LESS, OP_LESS_EQUAL,
     OP_IN, OP_JUMP, OP_JUMP_IF_FALSE, OP_JUMP_IF_TRUE, OP_LOOP, OP_CALL,
-    OP_CLOSURE, OP_RETURN, OP_ITER, OP_NEXT, OP_IMPORT, OP_ECHO
+    OP_ADD_LOCAL, OP_ADD_CONSTANT, OP_TEST_LT_LOCAL, OP_TEST_LT_CONSTANT, OP_GET_METHOD,
+    OP_CLOSURE, OP_RETURN, OP_ITER, OP_NEXT, OP_IMPORT, OP_ECHO, OP_THROW
 } OpCode;
 
+// Entries are linked innermost first and consulted only on failure.
+typedef struct ExceptionHandler {
+    int begin, end, target, locals;
+    struct ExceptionHandler *next;
+} ExceptionHandler;
+
+typedef struct { int offset, line; } LineRun;
 typedef struct {
+    ExceptionHandler *handlers;
     int count, capacity;
     uint8_t *code;
-    int *lines;
+    LineRun *lines;
+    int line_count, line_capacity;
     int constant_count, constant_capacity;
     Value *constants;
 } Chunk;
@@ -86,9 +99,9 @@ struct Obj {
 };
 struct ObjString {
     Obj obj;
-    char *chars;
     size_t length, count;
     uint32_t hash;
+    char chars[];
 };
 struct ObjList {
     Obj obj;
@@ -126,7 +139,6 @@ struct ObjUpvalue {
     size_t slot;
     Value closed;
 };
-typedef bool (*NativeFn)(VM *, Value, int, Value *, Value *);
 struct ObjNative {
     Obj obj;
     ObjString *name;
@@ -147,6 +159,10 @@ typedef struct {
 } CallFrame;
 struct VM {
     Obj *objects;
+    // Weak string caches are discarded before sweeping.
+    ObjString *characters[256];
+    ObjString *last_string;
+    size_t last_index, last_offset;
     size_t allocated, next_gc;
     ObjMap *globals, *builtins, *modules;
     ObjUpvalue *open;
@@ -184,20 +200,28 @@ size_t string_offset(ObjString *s, size_t index);
 bool string_is(ObjString *s, const char *literal);
 
 void chunk_write(Chunk *chunk, uint8_t byte, int line);
+int chunk_line(const Chunk *chunk, int offset);
 int chunk_constant(Chunk *chunk, Value value);
 ObjFunction *compile(VM *vm, const char *source, const char *path);
 ObjFunction *function_new(VM *vm, ObjString *name, ObjString *path);
+ObjString *string_alloc(VM *vm, size_t length, size_t count);
 ObjString *string_copy(VM *vm, const char *chars, size_t length);
 ObjString *string_cstr(VM *vm, const char *chars);
 ObjList *list_new(VM *vm);
+ObjList *list_sized(VM *vm, size_t count);
 void list_push(ObjList *list, Value value);
 ObjMap *map_new(VM *vm);
 bool map_get(ObjMap *map, Value key, Value *out);
+bool map_update(ObjMap *map, Value key, Value value);
 bool map_set(ObjMap *map, Value key, Value value);
 bool map_delete(ObjMap *map, Value key);
 void map_clear(ObjMap *map);
 bool value_key(Value key);
-Value range_at(ObjRange *range, size_t index);
+static inline Value range_at(ObjRange *r, size_t i) {
+    uint64_t bits = (uint64_t)r->start + i * (uint64_t)r->step;
+    return INT_VAL(bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)~bits);
+}
+
 ObjRange *range_new(VM *vm, int64_t start, int64_t stop, int64_t step);
 bool is_iterable(Value value);
 bool iter_next(VM *vm, Value iterable, size_t *position, Value *item);

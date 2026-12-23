@@ -15,7 +15,7 @@ void *xrealloc(void *ptr, size_t bytes) {
 
 void *obj_new(VM *vm, size_t size, ObjType type) {
     Obj *o = xrealloc(NULL, size);
-    memset(o, 0, size);
+    memset(o, 0, type == OBJ_STRING ? sizeof(ObjString) : size);
     o->type = type;
     o->owner = vm;
     o->size = size;
@@ -41,10 +41,25 @@ void chunk_write(Chunk *c, uint8_t byte, int line) {
     if (c->count == c->capacity) {
         c->capacity = c->capacity ? c->capacity * 2 : 16;
         c->code = xrealloc(c->code, (size_t)c->capacity);
-        c->lines = xrealloc(c->lines, sizeof *c->lines * (size_t)c->capacity);
     }
-    c->lines[c->count] = line;
+    if (!c->line_count || c->lines[c->line_count - 1].line != line) {
+        if (c->line_count == c->line_capacity) {
+            c->line_capacity = c->line_capacity ? c->line_capacity * 2 : 4;
+            c->lines = xrealloc(c->lines, sizeof *c->lines * (size_t)c->line_capacity);
+        }
+        c->lines[c->line_count++] = (LineRun){c->count, line};
+    }
     c->code[c->count++] = byte;
+}
+
+int chunk_line(const Chunk *c, int offset) {
+    int lo = 0, hi = c->line_count;
+    while (lo + 1 < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (c->lines[mid].offset <= offset) lo = mid;
+        else hi = mid;
+    }
+    return c->lines[lo].line;
 }
 
 int chunk_constant(Chunk *c, Value value) {
@@ -60,16 +75,22 @@ static void destroy(Obj *o) {
     switch (o->type) {
     case OBJ_FUNCTION: {
         Chunk *chunk = &((ObjFunction *)o)->chunk;
+        while (chunk->handlers) {
+            ExceptionHandler *handler = chunk->handlers;
+            chunk->handlers = handler->next;
+            free(handler);
+        }
         free(chunk->code);
         free(chunk->lines);
         free(chunk->constants);
         break;
     }
-    case OBJ_LIST: free(((ObjList *)o)->items); break;
-    case OBJ_MAP:
-        free(((ObjMap *)o)->entries);
-        free(((ObjMap *)o)->slots);
+    case OBJ_LIST: {
+        ObjList *l = (ObjList *)o;
+        if (l->items != (Value *)(l + 1)) free(l->items);
         break;
+    }
+    case OBJ_MAP: free(((ObjMap *)o)->entries); break;
     case OBJ_CLOSURE: free(((ObjClosure *)o)->upvalues); break;
     default: break;
     }
@@ -94,6 +115,8 @@ typedef struct {
 static void mark(Worklist *w, Obj *o) {
     if (!o || o->marked) return;
     o->marked = true;
+    // Leaf objects need no traversal, even in a list of millions of strings.
+    if (o->type == OBJ_STRING || o->type == OBJ_RANGE) return;
     if (w->count == w->capacity) {
         w->capacity = w->capacity ? 2 * w->capacity : 64;
         w->items = xrealloc(w->items, w->capacity * sizeof *w->items);
@@ -149,6 +172,8 @@ static void trace(Worklist *w, Obj *o) {
 // GC runs only at instruction boundaries. Compiler and native function
 // temporaries are safe until control returns to the dispatch loop.
 void gc_collect(VM *vm) {
+    memset(vm->characters, 0, sizeof vm->characters);
+    vm->last_string = NULL;
     Worklist w = {0};
     mark(&w, (Obj *)vm->globals);
     mark(&w, (Obj *)vm->builtins);
@@ -171,5 +196,5 @@ void gc_collect(VM *vm) {
             destroy(o);
         }
     }
-    vm->next_gc = vm->allocated * 2 + 1024 * 1024;
+    vm->next_gc = vm->allocated * 2 + 512 * 1024;
 }

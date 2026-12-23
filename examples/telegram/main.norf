@@ -1,0 +1,34 @@
+// Echo bot using long polling. Set TELEGRAM_BOT_TOKEN outside the script.
+// With --test PORT, process one batch using an explicitly local fake API.
+import telegram "../../lib/telegram/main.norf"
+import "os"
+
+func handle(bot, update) {
+    msg := update.get("message")
+    if !msg || !msg.get("text") { return }
+    text := msg.text
+    if text == "/start" {
+        text = "Привет! Я бот на Norf. Пришлите мне текст."
+    }
+    bot.sendMessage(msg.chat.id, text)
+}
+
+func main() {
+    var bot
+    timeout := 25
+    if len(os.args) == 3 && os.args[1] == "--test" {
+        bot = telegram.testClient(int(os.args[2]))
+        timeout = 0
+    } else {
+        assert(len(os.args) == 1, "usage: norf main.norf [--test PORT]")
+        bot = telegram.client(os.getenv("TELEGRAM_BOT_TOKEN"))
+    }
+    offset := 0
+    for {
+        for update in bot.getUpdates(offset, timeout) {
+            handle(bot, update)
+            offset = update.update_id + 1
+        }
+        if timeout == 0 { return }
+    }
+}

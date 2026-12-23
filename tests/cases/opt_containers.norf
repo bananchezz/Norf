@@ -1,0 +1,24 @@
+s := "яё🚲\x00" * 100
+for i in range(len(s)) {
+    assert(s[i] == "яё🚲\x00"[i % 4])
+}
+for i in range(399, -1, -1) {
+    assert(s[i:i+1] == "яё🚲\x00"[i % 4])
+}
+chars := list(s)
+assert("".join(chars) == s)
+for size in range(0, 10) {
+    a := list(range(size))
+    a.append(42)
+    copy := a[:]
+    a.extend(a)
+    assert(copy * 2 == a)
+}
+d := {}
+for i in range(2000) { d[str(i) + "ж"] = i }
+for i in range(2000) { assert(d[str(i) + "ж"] == i) }
+for i in range(100) { assert(d.pop(str(i) + "ж") == i) }
+assert(d.keys()[0] == "100ж")
+assert(sum(range(2, -15, -3), 10) == -23)
+assert(sum([1, 2, 3.5, 4], 1) == 11.5)
+print("ok")

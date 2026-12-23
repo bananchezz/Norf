@@ -25,9 +25,9 @@ tar -xzf "dist/$name-src.tar.gz" -C "$work/src"
 unzip -q "dist/$name-src.zip" -d "$work/zip"
 source_root=$work/src/$name
 diff -qr "$source_root" "$work/zip/$name"
-for path in .github .gitignore .gitattributes Makefile CMakeLists.txt README.md \
+for path in .github .gitignore .gitattributes Makefile CMakeLists.txt README.md README.en.md CHANGELOG.md \
     BUILDING.md INSTALL.md RELEASE_NOTES.md LICENSE third_party \
-    main.norf install.sh install.ps1 docs examples tests benchmarks scripts src; do
+    main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib docs examples tests benchmarks scripts src; do
     diff -qr "$path" "$source_root/$path"
 done
 test ! -e "$source_root/norf" && test ! -e "$source_root/norf.exe" || exit 1

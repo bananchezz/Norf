@@ -1,0 +1,19 @@
+import router "../../lib/router/main.norf"
+app := router.new()
+app.use(func(req) {
+    if req.params.get("id") == "private" { return {"status": 403} }
+    req.custom = 123
+})
+app.add("get", "/", func(req) { return req.custom })
+app.add("GET", "/items/:id", func(req) { return req.params.id })
+app.add("POST", "/items/:id", func(req) { return int(req.params.id) * 2 })
+source := {"path": "/items/45?view=short", "method": "POST"}
+print(app.dispatch(source), "custom" in source)
+print(app.dispatch({"method": "get", "path": "/items/ёж"}))
+print(app.dispatch({"method": "get", "path": "/items/private"}).status)
+print(app.dispatch({"method": "get", "path": "/items/"}).status)
+print(app.dispatch({"method": "get", "path": "/"}))
+print(app.dispatch({"method": "DELETE", "path": "/"}).status)
+try { app.add("get", "/:id/:id", print) } catch err {
+    print("duplicate" in err)
+}

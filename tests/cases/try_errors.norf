@@ -1,0 +1,15 @@
+import "json"
+try { print(7 / 0) } catch reason { print(reason) }
+try { print(json.loads("[")) } catch err { print("json.loads" in err) }
+try { map(func(x) { return x.bad }, [1]) } catch err { print("unknown property" in err) }
+try { print([1][3]) } catch err { print(err) }
+for i in range(3) {
+    try { import "../fixtures/broken_module.norf" } catch reason { print(reason) }
+    try { import "../fixtures/cycle_a.norf" } catch err { assert("circular import" in err) }
+}
+try {
+    import "../fixtures/state.norf"
+    throw "after import"
+} catch reason { print(reason) }
+import "../fixtures/state.norf"
+print(state.increment())

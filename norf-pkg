@@ -1,0 +1,222 @@
+#!/usr/bin/env -S python3 -I
+"""Project-local dependency manager for Norf. Requires Python 3.9+ only at install time."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+
+MANIFEST = Path("norf.json")
+LOCK = Path("norf.lock")
+MODULES = Path("norf_modules")
+MARKER = ".norf-managed"
+RESERVED = set(("math strings json http io time os random and break continue else false "
+                "for func if import in nil not or package return true var con prn aux nul").split())
+LIMIT = 16 * 1024 * 1024
+
+
+def name(value):
+    if (not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,63}", value)
+            or value.lower() in RESERVED or re.fullmatch(r"(?i)(com|lpt)[0-9]", value)):
+        raise ValueError(f"invalid or reserved package name: {value!r}")
+    return value
+
+
+def read(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"expected regular file: {path}")
+    with path.open("rb") as stream:
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError(f"file too large: {path}")
+    return data
+
+
+def metadata(path):
+    data = json.loads(read(path).decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("dependencies", {}), dict):
+        raise ValueError(f"invalid metadata: {path}")
+    return data
+
+
+def dump(data):
+    return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def download(url):
+    if any(ord(c) < 33 or ord(c) > 126 for c in url) or "\\" in url:
+        raise ValueError("use a percent-encoded HTTPS URL")
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or not parsed.path.endswith(".norf") or parsed.query or parsed.fragment):
+        raise ValueError("use a direct HTTPS .norf URL without credentials or query parameters")
+    opener = urllib.request.build_opener(NoRedirect())
+    with opener.open(url, timeout=30) as reply:
+        if reply.status != 200:
+            raise ValueError(f"unexpected HTTP status: {reply.status}")
+        return reply.read(LIMIT + 1)
+
+
+class Resolver:
+    def __init__(self, locked, refresh):
+        self.locked = locked
+        self.refresh = refresh
+        self.result = {}
+        self.file_count = 0
+        self.remaining = 64 * 1024 * 1024
+
+    def install(self, deps, base, dest, prefix="", stack=()):
+        if len(stack) > 16:
+            raise ValueError("dependency depth exceeds 16")
+        aliases = set()
+        for key, source in sorted(deps.items()):
+            name(key)
+            if key.lower() in aliases:
+                raise ValueError(f"case-insensitive name collision: {key}")
+            aliases.add(key.lower())
+            if not isinstance(source, str) or not source:
+                raise ValueError(f"invalid source for {key}")
+            path = prefix + key
+            if len(self.result) >= 256:
+                raise ValueError("more than 256 dependencies")
+            target = dest / key
+            target.mkdir(parents=True)
+            spec = {"name": key, "dependencies": {}}
+            local = None
+            previous = self.locked.get(path)
+            refresh = self.refresh in ("*", path.split("/")[0])
+            if "://" in source:
+                if not refresh and (not previous or previous.get("source") != source):
+                    raise ValueError(f"{path}: review source and run norf-pkg update to pin it")
+                files = {"main.norf": download(source)}
+            else:
+                local = (base / source).resolve(strict=True)
+                if local in stack:
+                    raise ValueError(f"dependency cycle at {path}")
+                if local.is_dir():
+                    manifest = local / MANIFEST
+                    if manifest.exists():
+                        spec = metadata(manifest)
+                    files = {f.name: f for f in local.glob("*.norf")}
+                elif local.suffix == ".norf":
+                    files = {"main.norf": local}
+                else:
+                    raise ValueError(f"expected .norf file or directory: {path}")
+            if "main.norf" not in files:
+                raise ValueError(f"{path} lacks main.norf")
+            hashes = {}
+            for filename, item in sorted(files.items()):
+                self.file_count += 1
+                if self.file_count > 4096:
+                    raise ValueError("more than 4096 module files")
+                if (not re.fullmatch(r"[a-zA-Z0-9_-]+\.norf", filename)
+                        or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])\.norf", filename)):
+                    raise ValueError(f"invalid source filename: {filename!r}")
+                raw = read(item) if isinstance(item, Path) else item
+                self.remaining -= len(raw)
+                if self.remaining < 0 or len(raw) > LIMIT or b"\x00" in raw:
+                    raise ValueError(f"invalid or oversized module: {path}")
+                raw.decode("utf-8")
+                hashes[filename] = hashlib.sha256(raw).hexdigest()
+                with (target / filename).open("xb") as stream:
+                    stream.write(raw)
+            record = {"source": source, "sha256": hashes, "version": spec.get("version")}
+            if not refresh and previous is not None and record != previous:
+                raise ValueError(f"{path} changed: review it before norf-pkg update")
+            self.result[path] = record
+            (target / MANIFEST).write_text(dump(spec), encoding="utf-8")
+            children = spec.get("dependencies", {})
+            if children:
+                self.install(children, local, target / MODULES, path + "/", stack + (local,))
+
+
+def synchronize(project, refresh, save_manifest):
+    if MODULES.is_symlink() or (MODULES.exists() and not (MODULES / MARKER).is_file()):
+        raise ValueError("refusing to replace unmanaged norf_modules")
+    locked = metadata(LOCK)["dependencies"] if LOCK.exists() else {}
+    resolver = Resolver(locked, refresh)
+    with tempfile.TemporaryDirectory(dir=".") as scratch:
+        tmp = Path(scratch)
+        staged = tmp / MODULES
+        staged.mkdir()
+        (staged / MARKER).touch()
+        resolver.install(project["dependencies"], Path.cwd(), staged, stack=(Path.cwd(),))
+        if not refresh and locked and resolver.result != locked:
+            raise ValueError("dependency graph changed: review and run norf-pkg update")
+        (tmp / LOCK).write_text(dump({"dependencies": resolver.result}), encoding="utf-8")
+        (tmp / MANIFEST).write_text(dump(project), encoding="utf-8")
+        # No package code is executed. Replace only a previously managed tree
+        # and roll back all three paths if a rename fails.
+        changes = [MODULES, LOCK] + ([MANIFEST] if save_manifest else [])
+        saved = []
+        installed = []
+        try:
+            for path in changes:
+                if path.exists():
+                    backup = tmp / ("old-" + path.name)
+                    path.rename(backup)
+                    saved.append((path, backup))
+                (tmp / path).rename(path)
+                installed.append(path)
+        except OSError:
+            for path in reversed(installed):
+                path.rename(tmp / path)
+            for path, backup in reversed(saved):
+                backup.rename(path)
+            raise
+    print(f"Installed {len(resolver.result)} dependencies")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, prog="norf-pkg")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("init", help="create norf.json").add_argument("name")
+    add = commands.add_parser("add", help="pin a local file, directory or direct HTTPS .norf URL")
+    add.add_argument("name")
+    add.add_argument("source")
+    commands.add_parser("remove").add_argument("name")
+    commands.add_parser("install", help="restore dependencies and verify locked hashes")
+    commands.add_parser("update", help="explicitly refresh all pins after review")
+    commands.add_parser("list")
+    args = parser.parse_args()
+    action = args.action
+    if action == "init":
+        project = {"name": name(args.name), "version": "0.1.0", "dependencies": {}}
+        with MANIFEST.open("x", encoding="utf-8") as f:
+            f.write(dump(project))
+        print("Created norf.json")
+        return
+    project = metadata(MANIFEST)
+    deps = project.setdefault("dependencies", {})
+    if action == "list":
+        for key, source in sorted(deps.items()):
+            print(key, source)
+        return
+    refresh = "*" if action == "update" else None
+    if action == "add":
+        refresh = name(args.name)
+        deps[refresh] = args.source
+    elif action == "remove":
+        if args.name not in deps:
+            raise ValueError("dependency not found")
+        del deps[args.name]
+        refresh = args.name
+    synchronize(project, refresh, action in ("add", "remove"))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, AttributeError) as exc:
+        sys.exit(f"norf-pkg: {exc}")
