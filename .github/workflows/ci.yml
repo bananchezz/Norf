@@ -4,6 +4,12 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: macOS test machine
+        type: choice
+        default: macos-26-intel
+        options: [macos-26-intel, macos-26, macos-15-intel, macos-15]
 permissions:
   contents: read
 
@@ -12,10 +18,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configure
         if: runner.os != 'Windows'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -31,11 +37,6 @@ jobs:
         run: |
           python3 tests/check-packages.py build/norf
           python3 tests/check-http.py build/norf --tls
-      - name: Test macOS network and packages
-        if: runner.os == 'macOS'
-        run: |
-          python3 tests/check-packages.py build/norf
-          python3 tests/check-http.py build/norf
       - name: Test Windows network and packages
         if: runner.os == 'Windows'
         run: |
@@ -53,7 +54,7 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make sanitize CC=clang
 
   # The workflow has no permission to create GitHub Releases.
@@ -61,10 +62,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: python3 -m pip install --target build/tools --no-deps ziglang==0.14.1
       - run: make release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: norf-archives
           path: dist/
@@ -75,28 +76,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, windows-latest]
+        os: [ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: norf-archives
           path: dist
-      - name: Check macOS archive and installer
-        if: runner.os == 'macOS'
+      - name: Check Linux ARM64 archive and installer
+        if: runner.os == 'Linux'
         working-directory: dist
         run: |
-          shasum -a 256 -c SHA256SUMS
-          case "$(uname -m)" in
-            arm64) arch=aarch64 ;;
-            x86_64) arch=x86_64 ;;
-            *) exit 1 ;;
-          esac
-          archive=$(echo norf-*-macos-"$arch".tar.gz)
+          sha256sum --check SHA256SUMS
+          archive=$(echo norf-*-linux-aarch64.tar.gz)
           tar -xzf "$archive"
           cd "${archive%.tar.gz}"
           sh tests/run.sh ./norf
           python3 tests/check-target.py ./norf
+          python3 tests/check-http.py ./norf --tls
+          python3 tests/check-packages.py ./norf
       - name: Check Windows archive and installer
         if: runner.os == 'Windows'
         working-directory: dist
@@ -110,3 +108,40 @@ jobs:
           python tests/check-target.py norf.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\tests\install.ps1 -Binary .\norf.exe
+
+  # Use a single Mac for source and archive checks. Pull requests have no archive.
+  macos:
+    needs: archives
+    if: ${{ !cancelled() && (needs.archives.result == 'success' || needs.archives.result == 'skipped') }}
+    runs-on: ${{ inputs.macos || 'macos-26-intel' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test on macOS
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+          python3 tests/check-packages.py build/norf
+          python3 tests/check-http.py build/norf
+      - uses: actions/download-artifact@v8
+        if: needs.archives.result == 'success'
+        with:
+          name: norf-archives
+          path: dist
+      - name: Check macOS archive and installer
+        if: needs.archives.result == 'success'
+        working-directory: dist
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          case "$(uname -m)" in
+            arm64) arch=aarch64 ;;
+            x86_64) arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          archive=$(echo norf-*-macos-"$arch".tar.gz)
+          tar -xzf "$archive"
+          cd "${archive%.tar.gz}"
+          sh tests/run.sh ./norf
+          python3 tests/check-target.py ./norf
+          python3 tests/check-http.py ./norf
+          python3 tests/check-packages.py ./norf
