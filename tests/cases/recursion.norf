@@ -1,0 +1,10 @@
+func fact(n) {
+    if n < 2 { return 1 }
+    return n * fact(n - 1)
+}
+func twice(f, v) {
+    return f(f(v))
+}
+print(fact(10), twice(func(n) { return n * 2 }, 9))
+func noop() {}
+print(noop())

@@ -1,0 +1,3 @@
+x := "a\0b"
+print(len(x), ord(x[1]), x == "a\x00b")
+print("\xE9", len("\xE9"), "\xE9" == "é")

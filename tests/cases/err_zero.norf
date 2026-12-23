@@ -1,0 +1,2 @@
+func quotient(a, b) { return a / b }
+print(quotient(1, 0))

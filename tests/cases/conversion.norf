@@ -1,0 +1,4 @@
+print(int("42"), int(8.9), int(-3.8), float("3.5"))
+print(bool(nil), bool(0), bool(""), bool([0]), bool({}))
+print(str(7) + "0", type(1), type(1.0), type(true))
+print(abs(-5), round(3.125, 1))

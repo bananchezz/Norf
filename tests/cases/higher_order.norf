@@ -1,0 +1,9 @@
+func times(n) { return func(x) { return n * x } }
+doubles := map(times(2), range(6))
+print(doubles, map(str, [1, true, nil]))
+print(filter(func(x) { return x % 4 == 0 }, doubles))
+print(reduce(func(a, b) { return a + b }, doubles, 1))
+assert(reduce(max, [], 42) == 42)
+assert(map(len, ["ёж", [1], {}]) == [2, 1, 0])
+assert(filter(bool, ["", 0, nil, true]) == [true])
+assert(map(func(x) { return filter(bool, x) }, [[1, nil], [0, 3]]) == [[1], [3]])

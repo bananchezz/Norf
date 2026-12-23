@@ -1,0 +1,14 @@
+import "json"
+
+// Сырой литерал сохраняет кавычки и переносы строк в JSON.
+data := json.loads(`[
+    {"station": "Север", "samples": [4, 7, 1]},
+    {"station": "Юг", "samples": [12, 14, 11, 15]}
+]`)
+
+for row in data {
+    values := row.samples
+    if len(values) == 0 { continue }
+    mean := sum(values) / len(values)
+    print(row.station, "от", min(values), "до", max(values), "в среднем", round(mean, 1))
+}

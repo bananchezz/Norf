@@ -1,0 +1,13 @@
+// Каждый вызов counter создаёт собственную переменную start.
+func counter(start) {
+    return func(step) {
+        start += step
+        return start
+    }
+}
+
+red := counter(0)
+blue := counter(0)
+print("Красные", red(1))
+print("Синие", blue(2))
+print("Красные", red(3))

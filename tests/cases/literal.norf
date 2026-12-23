@@ -1,0 +1,5 @@
+// Prefixes and separators
+print(0, 0b1010, 0o52, 0xFF, 1_000_000)
+print(1.25e2 == 125, 1e-2 == 0.01)
+var missing
+print(missing, true, false)

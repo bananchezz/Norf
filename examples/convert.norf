@@ -1,0 +1,7 @@
+import units "lib/units.norf"
+
+func main() {
+    for t in [-40, 0, 100] {
+        print(t, "°C =", units.fahrenheit(t), "°F")
+    }
+}

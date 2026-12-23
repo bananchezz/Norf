@@ -1,0 +1,6 @@
+import (
+    m "math"
+    "strings"
+    "../fixtures/state.norf"
+)
+print(m.floor(m.pi), strings.upper("ok"), state.increment())

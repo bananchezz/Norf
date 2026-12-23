@@ -1,0 +1,12 @@
+m := 9223372036854775807
+n := -9223372036854775808
+assert(n % -1 == 0)
+assert(m > 9223372036854774784.0)
+assert(m < 9223372036854775808.0)
+assert(m != float(m))
+assert(n == float(n))
+assert({n: "a"}[float(n)] == "a")
+assert(9007199254740993 != 9007199254740992.0)
+print(list(range(m, n, n)), list(range(n, m, m)))
+assert(-1 in range(m, n, n))
+assert(-1 in range(n, m, m))

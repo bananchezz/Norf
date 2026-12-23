@@ -1,0 +1,7 @@
+import "os"
+import "time"
+assert(len(os.args) > 0)
+assert(os.args[0].endswith(".norf"))
+assert(time.now() > 0)
+assert(time.clock() >= 0)
+print("ok")

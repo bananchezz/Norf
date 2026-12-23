@@ -1,0 +1,11 @@
+import "random"
+random.seed(123)
+v := random.random()
+assert(v >= 0 && v < 1)
+random.seed(123)
+assert(v == random.random())
+assert(random.randint(4, 4) == 4)
+assert(random.choice([3]) == 3)
+x := [1, 2, 3]
+random.shuffle(x)
+print(sorted(x))

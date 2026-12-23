@@ -1,0 +1,15 @@
+func grade(x) {
+    if x < 0 {
+        return "negative"
+    } else if x == 0 {
+        return "zero"
+    } else {
+        return "positive"
+    }
+}
+x := 17
+if true {
+    x := 1
+    print(grade(x))
+}
+print(x, grade(-1), grade(0))

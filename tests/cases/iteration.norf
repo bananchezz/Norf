@@ -1,0 +1,14 @@
+for i, v := range ["a", "b", "c"] {
+    if i == 1 { continue }
+    print(i, v)
+}
+for k, v := range {"only": 42} {
+    print(k, v)
+}
+total := 0
+for v in range(10, -1, -2) { total += v }
+print(total)
+for c in "бюро" {
+    if c == "р" { break }
+    print(c)
+}

@@ -1,0 +1,6 @@
+data := {}
+for k in range(500) { data[k] = k + 1 }
+for k in range(0, 500, 2) { data.pop(k) }
+for k in range(1, 500, 2) { assert(data[k] == k + 1) }
+data[0] = -1
+print(len(data), data.keys()[0], data.keys()[-1], data[0])

@@ -1,0 +1,13 @@
+v := [2, 5]
+w := v.copy()
+v.append(3)
+v.insert(0, 1)
+v.extend([3, 4])
+print(v.pop(), v.count(3), v.index(5))
+v.remove(3)
+v.sort()
+print(v, w)
+v.reverse()
+print(v)
+v.clear()
+print(len(v), append(w, 9), pop(w, 0))

@@ -1,0 +1,8 @@
+hits := 0
+func next_index() {
+    hits++
+    return 0
+}
+v := [2]
+v[next_index()] *= 3
+print(hits, v[0])

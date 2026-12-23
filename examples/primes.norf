@@ -1,0 +1,22 @@
+// Решето Эратосфена. Верхняя граница включена.
+func primes(limit) {
+    composite := []
+    for i := 0; i <= limit; i++ {
+        composite.append(false)
+    }
+
+    for p := 2; p * p <= limit; p++ {
+        if composite[p] { continue }
+        for n in range(p * p, limit + 1, p) {
+            composite[n] = true
+        }
+    }
+
+    result := []
+    for n in range(2, limit + 1) {
+        if !composite[n] { result.append(n) }
+    }
+    return result
+}
+
+print(primes(50))

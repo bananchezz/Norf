@@ -1,0 +1,6 @@
+# comment
+a := 3 /* inline */
+b := /* this spans
+        two lines */ 4
+print(a + b) // trailing comment
+print("#", '/*', "//")

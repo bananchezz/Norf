@@ -1,0 +1,6 @@
+s := "Ёж🐾"
+print(len(s), s[0], s[-1], s[1:], s[:2])
+print("\u0401\u0436\U0001F43E" == s)
+print(ord(s[1]), chr(0x1f43e))
+print("ab" + 'cd', "x\ny")
+print("quoted: \"", 'single: \'', "end\\")

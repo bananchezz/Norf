@@ -1,0 +1,8 @@
+hits := 0
+func hit() {
+    hits++
+    return true
+}
+print(false && hit(), true || hit(), hits)
+print(true and hit(), false or hit(), hits)
+print(!false, not true, !(1 != 1), false || true && false)

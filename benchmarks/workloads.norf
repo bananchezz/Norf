@@ -1,0 +1,36 @@
+// CPU time, in seconds. Each workload checks its own result.
+import "time"
+
+func loop(n) {
+    total := 0
+    for i := 0; i < n; i++ { total += i }
+    return total
+}
+
+func iterate(n) {
+    total := 0
+    for i in range(n) { total += i }
+    return total
+}
+
+func histogram(n) {
+    counts := {}
+    for i in range(n) {
+        key := i % 1000
+        counts[key] = counts.get(key, 0) + 1
+    }
+    return sum(counts.values())
+}
+
+func measure(label, f, n, expected) {
+    started := time.clock()
+    result := f(n)
+    elapsed := time.clock() - started
+    assert(result == expected, label)
+    print(label, round(elapsed, 6), "s")
+}
+
+measure("for:       1000000", loop, 1000000, 499999500000)
+measure("range:     1000000", iterate, 1000000, 499999500000)
+measure("sum(range):1000000", func(n) { return sum(range(n)) }, 1000000, 499999500000)
+measure("dict:       100000", histogram, 100000, 100000)

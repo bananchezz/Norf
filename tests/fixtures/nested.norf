@@ -1,0 +1,5 @@
+import state "state.norf"
+
+func increment() {
+    return state.increment()
+}

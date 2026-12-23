@@ -1,0 +1,9 @@
+m := {"x": 1}
+m["y"] = 2
+m.update({"x": 8, "z": 3})
+print(m.get("q"), m.get("q", 9), m.get("x"))
+print(m.values(), "-".join(m.keys()), m.items()[1][1])
+n := m.copy()
+print(m.pop("y"), m.pop("q", 5))
+m.clear()
+print(len(m), len(n), n.y)

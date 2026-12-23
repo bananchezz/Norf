@@ -1,0 +1,11 @@
+func make(seed) {
+    saved := [seed]
+    return func(x) { return saved[0] + x }
+}
+f := make(37)
+for i := 0; i < 25000; i++ {
+    a := {"v": [i, f(i)]}
+    a["loop"] = a
+    assert(a.v[1] == i + 37)
+}
+print(f(5))

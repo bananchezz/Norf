@@ -1,0 +1,4 @@
+print(list(range(4)), list(range(5, 1, -2)))
+print(len(range(-10, 5, 4)), len(range(7, -2)))
+print(sum(range(1, 21)), sum([], 5))
+print(min(9, 3, 10), max([-9, -8, -10]))

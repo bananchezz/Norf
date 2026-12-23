@@ -1,0 +1,7 @@
+* text=auto
+*.norf text eol=lf
+*.out text eol=lf
+*.err text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+Makefile text eol=lf

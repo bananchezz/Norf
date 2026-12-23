@@ -1,0 +1,9 @@
+matrix := [[3, 4], [7, 9]]
+matrix[1][0] += 5
+matrix[0][-1]--
+print(matrix[1][0], matrix[0][1])
+point := {"x": 1, "y": 2}
+point.x++
+point["y"] *= 3
+point.z = point.x + point.y
+print(point.x, point["y"], point.z)

@@ -1,0 +1,16 @@
+import "strings"
+import "json"
+assert(strings.upper("ёжик!") == "ЁЖИК!")
+assert("ЯбЛоКо".lower() == "яблоко")
+assert("　Норф\t \n".strip() == "Норф")
+assert("   ".split() == [])
+assert("::x::".split("::") == ["", "x", ""])
+assert("🐾".join("ёж") == "ё🐾ж")
+assert("ё🐾".replace("", "|") == "|ё|🐾|")
+assert("ё🐾".count("") == 3)
+assert("a\u0000б".replace(chr(0), "0") == "a0б")
+assert(ord(chr(1114111)) == 1114111)
+s := json.loads('"\\u0000\\ud83c\\udf4e"')
+assert(s == chr(0) + "🍎")
+assert(json.loads(json.dumps([s, "\r\n\t\b\f"])) == [s, "\r\n\t\b\f"])
+print("ok")

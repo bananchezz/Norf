@@ -1,0 +1,13 @@
+func build() {
+    var result
+    for i := 0; i < 10; i++ {
+        y := i * 5
+        if i == 3 {
+            result = func() { return y }
+            break
+        }
+    }
+    return result
+}
+f := build()
+print(f())

@@ -1,0 +1,7 @@
+import "strings"
+s := "  red\tblue  "
+print("/".join(s.split()), s.strip().replace("\t", ","))
+print("a::b::".split("::")[1], strings.upper("blue").lower())
+print("ёжик".find("ик"), "ёлка".find("я"))
+print("norf".startswith("n"), "norf".endswith("rf"))
+print("abc".contains("bc"), "abab".count("ab"))

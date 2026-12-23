@@ -1,0 +1,5 @@
+fns := []
+for i, v in "ёж🐾" {
+    fns.append(func() { return str(i) + v })
+}
+for f := range fns { print(f()) }

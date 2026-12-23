@@ -1,0 +1,14 @@
+func counter(start) {
+    func bump(step) {
+        start += step
+        return start
+    }
+    return bump
+}
+a := counter(10)
+b := counter(100)
+print(a(2), b(3), a(1), b(-1))
+func nest(x) {
+    return func(y) { return func(z) { return x + y + z } }
+}
+print(nest(1)(10)(100))

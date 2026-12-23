@@ -1,0 +1,7 @@
+x := "global"
+if x := 3; x > 5 {
+    print("wrong")
+} else if y := x + 3; y > 4 {
+    print(x, y)
+}
+print(x)

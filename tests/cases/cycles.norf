@@ -1,0 +1,20 @@
+a := []
+a.append(a)
+b := []
+b.append(b)
+assert(a == b)
+b.append(1)
+assert(a != b)
+x := {}
+x.self = x
+y := {}
+y.self = y
+assert(x == y)
+print(a, x)
+a = 1
+b = 1
+for i in range(5000) {
+    a = [a, a]
+    b = [b, b]
+}
+assert(a == b)

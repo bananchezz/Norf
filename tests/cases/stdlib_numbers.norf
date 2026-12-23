@@ -1,0 +1,20 @@
+import "json"
+import "math"
+import "random"
+assert(int(" -9223372036854775808 ") == -9223372036854775808)
+assert(round(-0.5) == -1)
+assert(math.round(15.5, -1) == 20)
+assert(min(7, 10.1, 6.2) == 6.2)
+assert(max(range(90, -5, -2)) == 90)
+assert(min(range(90, -5, -2)) == -4)
+assert(max(range(1, 999, 13)) == 989)
+assert(min(range(1, 999, 13)) == 1)
+assert(math.degrees(math.radians(90)) == 90)
+assert(math.log10(100) == 2)
+for i in range(500) {
+    n := random.randint(-9223372036854775808, 9223372036854775807)
+    assert(json.loads(json.dumps(n)) == n)
+}
+assert(random.choice(range(3, 4)) == 3)
+assert(random.choice("щ") == "щ")
+print("ok")

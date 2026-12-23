@@ -1,0 +1,93 @@
+name: Norf tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure MinGW
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure
+      - name: Check Windows programs and Unicode paths
+        if: runner.os == 'Windows'
+        run: python tests/check-target.py build/norf.exe
+      - name: Check Windows installation and upgrades in a temporary directory
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\tests\install.ps1 -Binary .\build\norf.exe
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make sanitize CC=clang
+
+  # Only an explicitly requested run creates temporary workflow artifacts.
+  # The workflow has no permission to create GitHub Releases.
+  archives:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --target build/tools --no-deps ziglang==0.14.1
+      - run: make release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: norf-archives
+          path: dist/
+          retention-days: 1
+
+  check-packages:
+    needs: archives
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: norf-archives
+          path: dist
+      - name: Check macOS archive and installer
+        if: runner.os == 'macOS'
+        working-directory: dist
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          case "$(uname -m)" in
+            arm64) arch=aarch64 ;;
+            x86_64) arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          archive=$(echo norf-*-macos-"$arch".tar.gz)
+          tar -xzf "$archive"
+          cd "${archive%.tar.gz}"
+          sh tests/run.sh ./norf
+          python3 tests/check-target.py ./norf
+      - name: Check Windows archive and installer
+        if: runner.os == 'Windows'
+        working-directory: dist
+        shell: powershell
+        run: |
+          $file = Get-Item norf-*-windows-x86_64.zip
+          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+          if ((Get-Content SHA256SUMS) -notcontains "$hash  $($file.Name)") { throw 'Checksum mismatch' }
+          Expand-Archive -LiteralPath $file.FullName -DestinationPath .
+          Set-Location $file.BaseName
+          python tests/check-target.py norf.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\tests\install.ps1 -Binary .\norf.exe
