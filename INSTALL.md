@@ -1,158 +1,79 @@
-[English installation guide](README.en.md#installation) · [Главная](README.md) · [Сборка из исходников](BUILDING.md) · [Командная строка](docs/usage.md)
+[Главная](README.md) · [English](INSTALL.en.md) · [Сборка из исходников](BUILDING.md) · [Командная строка](docs/usage.md)
 
-# Установка Norf 0.2.0
+# Установка Norf 0.3.0
 
-В готовом архиве есть интерпретатор, стандартная библиотека и первая программа `main.norf`. Для запуска достаточно распаковать архив. Установка добавляет команду `norf` в терминал текущего пользователя. Go, Python и компилятор C для этого не нужны.
-
-[Linux и macOS](#linux-и-macos) · [Windows](#windows) · [Проверка](#проверка) · [Обновление и удаление](#обновление-и-удаление)
-
-## Скачивание
-
-Откройте [выпуск Norf 0.2.0](https://github.com/bananchezz/Norf/releases/tag/v0.2.0) и выберите нужный файл в **Assets** или используйте ссылки ниже. Для проверки архива скачайте [SHA256SUMS](https://github.com/bananchezz/Norf/releases/download/v0.2.0/SHA256SUMS).
-
-### Автоматический выбор сборки Linux
-
-Выполните блок в пустой папке. Он определяет процессор, скачивает соответствующий архив и проверяет его до распаковки. Понадобятся `curl`, `sha256sum` и `tar`.
-
-```sh
-(
-    set -eu
-    case "$(uname -m)" in
-        x86_64) arch=x86_64 ;;
-        aarch64|arm64) arch=aarch64 ;;
-        *) echo "Для этой архитектуры нужна сборка из исходников" >&2; exit 1 ;;
-    esac
-    name="norf-0.2.0-linux-$arch"
-    url="https://github.com/bananchezz/Norf/releases/download/v0.2.0/"
-    curl -fL "$url$name.tar.gz" -o "$name.tar.gz"
-    curl -fL "${url}SHA256SUMS" -o SHA256SUMS
-    awk -v file="$name.tar.gz" '$2 == file { print }' SHA256SUMS | sha256sum -c -
-    tar -xzf "$name.tar.gz"
-    cd "$name"
-    sh install.sh
-    ./norf main.norf
-)
-```
-
-После установки откройте новый терминал и выполните `norf --version`. Файл `main.norf` находится внутри распакованной папки.
+Ветка разработки — `release/0.3.0`. Пока [выпуск v0.3.0](https://github.com/bananchezz/Norf/releases/tag/v0.3.0) остаётся черновиком, публичные ссылки на файлы ниже недоступны. После публикации выберите файл в разделе **Assets**. Для установки из готового пакета, запуска скриптов и работы с `norf pkg` не нужны компилятор или Python.
 
 ## Выбор архива
 
-В Linux и macOS выполните `uname -m`. В Windows откройте «Параметры → Система → О системе» и посмотрите «Тип системы».
+В Linux и macOS выполните `uname -m`. Для `x86_64` выбирайте Intel/AMD, для `aarch64` или `arm64` — ARM64. В Windows проверьте тип системы в «Параметры → Система → О системе».
 
-| Система | Процессор | Архив |
+| Система | Установка | Переносимая версия |
 | --- | --- | --- |
-| Linux | Intel или AMD, `x86_64` | [norf-0.2.0-linux-x86_64.tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-linux-x86_64.tar.gz) |
-| Linux | ARM64, `aarch64` | [norf-0.2.0-linux-aarch64.tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-linux-aarch64.tar.gz) |
-| macOS 12.0 и новее | Apple Silicon, `arm64` | [norf-0.2.0-macos-aarch64.tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-macos-aarch64.tar.gz) |
-| macOS 12.0 и новее | Intel, `x86_64` | [norf-0.2.0-macos-x86_64.tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-macos-x86_64.tar.gz) |
-| Windows | Intel или AMD, x64 | [norf-0.2.0-windows-x86_64.zip](https://github.com/bananchezz/Norf/releases/download/v0.2.0/norf-0.2.0-windows-x86_64.zip) |
+| Windows x64 | [Мастер EXE](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-windows-x86_64-setup.exe) | [ZIP](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-windows-x86_64.zip) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-linux-x86_64.deb) · [Arch / CachyOS](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-linux-x86_64.pkg.tar.zst) | [tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-linux-aarch64.deb) | [tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-linux-aarch64.tar.gz) |
+| macOS 12+ Intel | [PKG](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-macos-x86_64.pkg) | [tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-macos-x86_64.tar.gz) |
+| macOS 12+ Apple Silicon | [PKG](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-macos-aarch64.pkg) | [tar.gz](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0-macos-aarch64.tar.gz) |
 
-Архивы `norf-0.2.0-src.zip` и `norf-0.2.0-src.tar.gz` содержат исходный код. Для них используйте [инструкцию по сборке](BUILDING.md).
-
-Если вместе с архивом есть файл `SHA256SUMS`, перед распаковкой сравните контрольную сумму со строкой для вашего файла. Команды для примера ниже предполагают, что терминал открыт в папке с архивом. Подставьте имя своего файла.
-
-| Система | Вычисление SHA-256 |
-| --- | --- |
-| Linux | `sha256sum norf-0.2.0-linux-x86_64.tar.gz` |
-| macOS | `shasum -a 256 norf-0.2.0-macos-aarch64.tar.gz` |
-| Windows PowerShell | `Get-FileHash .\norf-0.2.0-windows-x86_64.zip -Algorithm SHA256` |
-
-Регистр букв в шестнадцатеричной записи не важен. Если значения отличаются, получите архив заново.
-
-Сборки Linux статически скомпонованы с musl. Исполняемый файл Windows распространяется без цифровой подписи. На Apple Silicon используется подпись ad hoc. У обеих сборок macOS нет подписи Developer ID и нотаризации Apple. Если система блокирует запуск, можно [собрать Norf из исходников](BUILDING.md).
-
-## Linux и macOS
-
-Откройте терминал в папке с архивом. Для Linux x86-64 выполните команды ниже. Для остальных вариантов в обеих командах замените `linux-x86_64` на суффикс своего архива, например `macos-aarch64`.
-
-```sh
-tar -xzf norf-0.2.0-linux-x86_64.tar.gz
-cd norf-0.2.0-linux-x86_64
-```
-
-Проверить программу до установки можно командами `./norf --version` и `./norf main.norf`. Если этого достаточно, продолжайте запускать её через `./norf` из этой папки.
-
-Для установки выполните в распакованном каталоге одну команду.
-
-```sh
-sh install.sh
-```
-
-Установщик копирует программу в `~/.local/bin/norf` и при необходимости добавляет каталог в `PATH` через настройки оболочки. Откройте новое окно терминала или выполните в текущем окне команду `export`, которую напечатает установщик. Для стандартного каталога это `export PATH="$HOME/.local/bin:$PATH"`.
-
-| Вариант | Команда |
-| --- | --- |
-| Установить без правки настроек оболочки | `sh install.sh --no-path` |
-| Установить в `$HOME/tools/bin/norf` | `sh install.sh --prefix "$HOME/tools"` |
-| Посмотреть справку | `sh install.sh --help` |
-
-Для zsh используется `.zshrc` в каталоге `ZDOTDIR` или домашнем каталоге. Для Bash используются `~/.bashrc` и первый найденный файл из `~/.bash_profile`, `~/.bash_login`, `~/.profile`. Если ни одного из трёх файлов нет или используется другая оболочка, для профиля выбирается `~/.profile`.
+Перед установкой сравните SHA-256 скачанного файла со строкой в [SHA256SUMS](https://github.com/bananchezz/Norf/releases/download/v0.3.0/SHA256SUMS). Подставьте имя файла в `sha256sum ИМЯ` на Linux, `shasum -a 256 ИМЯ` на macOS или `certutil -hashfile ИМЯ SHA256` в Windows. При несовпадении остановитесь и скачайте файл заново. Исходники с пометкой `src` предназначены для самостоятельной сборки.
 
 ## Windows
 
-1. Распакуйте ZIP через «Извлечь всё». Откройте вложенную папку, где лежат `norf.exe`, `main.norf` и `install.ps1`. В именах папок и файлов можно использовать кириллицу.
-2. В адресной строке Проводника введите `powershell` и нажмите Enter. В открывшемся окне можно сразу проверить запуск командами `.\norf.exe --version` и `.\norf.exe main.norf`.
-3. Чтобы использовать команду `norf` из любой папки, выполните в этом окне команду ниже. Права администратора не нужны.
+1. Закройте запущенные программы Norf и откройте `norf-0.3.0-windows-x86_64-setup.exe`.
+2. Пройдите шаги мастера установки. Он копирует файлы в `%LOCALAPPDATA%\Norf` и добавляет подкаталог `bin` в пользовательский PATH. Права администратора не нужны.
+3. Откройте новое окно терминала и перейдите к [проверке](#проверка).
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+Для переносимого запуска выберите «Извлечь всё» для ZIP и откройте терминал в распакованном каталоге. Выполните `.\norf.exe main.norf`. Оставьте обе DLL рядом с `norf.exe`. Если PATH слишком длинный для мастера, можно пользоваться этой версией. Для нестандартной установки в архиве есть `install.ps1` с параметрами `-Prefix` и `-NoPath`.
+
+## Linux и macOS
+
+**Без прав администратора.** В папке загрузки распакуйте архив и запустите установщик. Пример для Linux x86-64. Для других систем замените `linux-x86_64` на нужный суффикс в первой строке.
+
+```sh
+name=norf-0.3.0-linux-x86_64
+tar -xzf "$name.tar.gz"
+cd "$name"
+sh install.sh
 ```
 
-Для установщика нужен PowerShell 5.0 или новее. Он копирует `norf.exe` в `%LOCALAPPDATA%\Norf\bin` и добавляет этот каталог в пользовательский `PATH`. Закройте терминал и откройте его заново из папки с `main.norf`.
+Программы устанавливаются в `~/.local/bin`. Скрипт при необходимости добавляет каталог в PATH через профиль оболочки. Откройте новый терминал. Для запуска без установки сразу после распаковки выполните `./norf main.norf`. Файл `.tar.gz` нужно распаковать перед запуском. Ошибка формата исполняемого файла обычно указывает на неверный выбор архитектуры.
 
-При необходимости укажите параметры **после** `.\install.ps1`.
+**Системная установка** может потребовать прав администратора. Выполните только команду для своей системы из папки загрузки.
 
-| Параметр | Результат |
+| Система | Команда или действие |
 | --- | --- |
-| `-NoPath` | Установка без изменения `PATH` |
-| `-Prefix 'D:\My Tools\Norf'` | Установка в `D:\My Tools\Norf\bin` |
-| `-Help` | Справка |
+| Debian / Ubuntu x86-64 | `sudo apt install ./norf-0.3.0-linux-x86_64.deb` |
+| Debian / Ubuntu ARM64 | `sudo apt install ./norf-0.3.0-linux-aarch64.deb` |
+| Arch / CachyOS x86-64 | `sudo pacman -U ./norf-0.3.0-linux-x86_64.pkg.tar.zst` |
+| macOS 12+ | Откройте PKG для своего процессора. Программы устанавливаются в `/usr/local/bin`. Пакет без подписи Developer ID и нотариального заверения Apple. Если система блокирует запуск, используйте [сборку из исходников](BUILDING.md) |
+
+Для Linux нужна glibc 2.28+. Для сетевых запросов и скачивания пакетов нужны `libcurl.so.4` версии 7.66+ и сертификаты доверенных центров. Хеширование пакетов использует `libcrypto.so.3` или `libcrypto.so.1.1`. Для SQLite нужна `libsqlite3.so.0`. Системные пакеты объявляют зависимости. В macOS используются системные библиотеки. [PKGBUILD](https://github.com/bananchezz/Norf/releases/download/v0.3.0/PKGBUILD) для Arch и подробности сборки доступны в [руководстве по пакетам](packaging/README.md). Публикация в AUR и Homebrew не предусмотрена в этом выпуске.
 
 ## Проверка
 
-В папке с `main.norf` выполните две команды. Они одинаковы на всех платформах после установки.
+Создайте папку для проекта. В ней сохраните файл `main.norf` в UTF-8. В Windows убедитесь, что редактор не добавил расширение `.txt`.
+
+```go
+print("Привет, Norf!")
+```
+
+В этой папке откройте новый терминал и выполните команды.
 
 ```sh
 norf --version
 norf main.norf
 ```
 
-В терминале появятся две строки.
+Ожидаемый вывод — `Norf 0.3.0` и `Привет, Norf!`. Команда `norf` открывает интерактивную консоль, `:quit` завершает сеанс. Если выбрана старая версия, проверьте путь командой `where.exe norf` в Windows или `command -v norf` в Linux и macOS.
 
-```text
-Norf 0.2.0
-Привет, Norf!
-```
-
-Чтобы начать собственный проект, создайте отдельную папку, сохраните в ней файл `main.norf` в UTF-8 и запустите в этой папке `norf main.norf`.
-
-```go
-package main
-
-func main() {
-    print("Привет, Norf!")
-}
-```
-
-В `bin` устанавливаются интерпретатор и менеджер пакетов. Примеры и `lib/` остаются в распакованном каталоге. Для запуска файла из другой папки передайте его путь, например `norf examples/hello.norf`. Команда `norf` без аргументов открывает интерактивную консоль в терминале. Для выхода введите `:quit`.
-
-### Если что-то пошло не так
-
-| Симптом | Что проверить |
-| --- | --- |
-| Терминал не находит команду `norf` | Откройте новое окно. Проверьте путь командой `command -v norf` в Linux и macOS или `Get-Command norf` в PowerShell. Если меняли префикс, в `PATH` нужен его подкаталог `bin` |
-| Не найден `main.norf` | Перейдите в папку со скриптом или передайте полный путь. В Windows проверьте, что файл не называется `main.norf.txt` |
-| Система сообщает о неверном формате программы | Сверьте операционную систему и архитектуру с таблицей архивов |
-| В PowerShell кириллица отображается неверно | Выполните `chcp 65001` и повторите запуск |
-
-## Дополнительные компоненты
-
-- Для `import "http"` и примера Telegram нужен `curl` с поддержкой HTTPS. Проверьте `curl --version` в Linux и macOS или `curl.exe --version` в Windows. В Windows Norf использует системный `curl.exe`, в Linux и macOS ищет `curl` в `PATH`.
-- Для [управления зависимостями](docs/ecosystem.md) нужен Python 3.9+ со стандартной библиотекой. Проверьте `python3 --version` в Linux и macOS или `python --version` в Windows, затем `norf-pkg --help`. Если оболочка не поддерживает `env -S`, используйте `python3 -I ~/.local/bin/norf-pkg --help`.
+Для VS Code скачайте [расширение VSIX](https://github.com/bananchezz/Norf/releases/download/v0.3.0/norf-0.3.0.vsix) и выберите **Extensions → … → Install from VSIX…**. См. [настройку редактора](editors/vscode/README.md).
 
 ## Обновление и удаление
 
-Для обновления распакуйте новый архив в отдельную папку и повторите установку с тем же префиксом. Проверьте выбранную версию командой `norf --version`.
+Для обновления повторите установку тем же способом. Для удаления выберите шаг ниже.
 
-Для удаления уберите установленный файл `~/.local/bin/norf` или `%LOCALAPPDATA%\Norf\bin\norf.exe`. В том же каталоге уберите `norf-pkg` и в Windows ещё `norf-pkg.cmd`. Если использовали собственный префикс, ищите файл в его подкаталоге `bin`. Удаляйте запись из настроек оболочки или пользовательского `PATH` только если её добавили для Norf и этот каталог больше не нужен другим программам. В Linux и macOS такие блоки помечены строками `# >>> Norf PATH >>>` и `# <<< Norf PATH <<<`. Ваши скрипты сохранятся.
+- **Windows** — «Параметры → Приложения → Установленные приложения → Norf → Удалить». Для переносимого ZIP удалите распакованные файлы, предварительно сохранив свои программы.
+- **Debian / Ubuntu** — `sudo apt remove norf`. **Arch / CachyOS** — `sudo pacman -R norf-bin`.
+- **macOS PKG** — сверяйтесь со [списком установленных файлов](packaging/README.md#installing-and-removing). Удаляйте только файлы Norf.
+- **install.sh** — удалите `~/.local/bin/norf` и `~/.local/bin/norf-pkg`. Уберите блок `# >>> Norf PATH >>>` из настроек оболочки, только если каталог больше не нужен другим программам.
