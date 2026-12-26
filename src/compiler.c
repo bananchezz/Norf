@@ -883,13 +883,21 @@ static void try_statement(Parser *p) {
 // remain usable. A throw statement always has an operand on the same line.
 static bool starts_throw(Parser *p) {
     if (!check(p, TK_IDENTIFIER) || !spelled(p->current, "throw")) return false;
-    Token next = lookahead(p);
-    // Keep calls and indexing of pre-existing identifiers like throw(x).
-    if ((next.kind == TK_LPAREN || next.kind == TK_LBRACKET) &&
-        next.start == p->current.start + p->current.length) return false;
-    return !next.newline && next.kind != TK_END && next.kind != TK_RBRACE &&
-           next.kind != TK_SEMICOLON && next.kind != TK_DECLARE && next.kind != TK_DOT &&
-           !(next.kind >= TK_ASSIGN && next.kind <= TK_DECREMENT);
+    Lexer scan = p->lexer;
+    Token next = lexer_next(&scan);
+    if (next.newline) return false;
+    // Infix-only operators follow an identifier, e.g. throw && report().
+    // Calls, indexing and signs without a gap keep their old meaning.
+    switch (next.kind) {
+        case TK_LPAREN: case TK_LBRACKET: case TK_PLUS: case TK_MINUS:
+            return next.start != p->current.start + p->current.length;
+        case TK_NOT:
+            return next.length == 1 || lexer_next(&scan).kind != TK_IN;
+        case TK_IDENTIFIER: case TK_STRING: case TK_INTEGER: case TK_FLOAT:
+        case TK_LBRACE: case TK_NIL: case TK_TRUE: case TK_FALSE: case TK_FUNC:
+            return true;
+        default: return false;
+    }
 }
 
 static Token inferred_name(Parser *p, Token path, ObjString *module) {

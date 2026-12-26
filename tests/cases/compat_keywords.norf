@@ -4,3 +4,13 @@ try := 4
 catch := 5
 print(try + catch)
 try { throw ("caught") } catch error { print(error) }
+func oldExpressions() {
+    throw := 2
+    throw && print("truthy")
+    throw != 1 && print("different")
+    throw not in [1] && print("absent")
+    throw-1 && print("subtraction")
+    try { throw -1 } catch reason { assert(reason == "-1") }
+    try { throw not false } catch reason { assert(reason == "true") }
+}
+oldExpressions()

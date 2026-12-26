@@ -116,7 +116,7 @@ try {
 }
 ```
 
-The nearest active `catch` receives an error string. It handles explicit throws, failed calls, imports and runtime errors. Use `throw err` to rethrow. Leave a space after `throw` because `throw(x)` calls a function named `throw` for compatibility. Syntax errors in the main file occur before execution. An uncaught error ends the script with exit status 1.
+The nearest active `catch` receives an error string. It handles explicit throws, failed calls, imports and runtime errors. Use `throw err` to rethrow. Leave a space after `throw` because `throw(x)` calls a function named `throw` for compatibility. Likewise, `throw-1` is subtraction and `throw -1` raises an exception. Syntax errors in the main file occur before execution. An uncaught error ends the script with exit status 1.
 
 | Task | Examples |
 | --- | --- |
