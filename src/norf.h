@@ -66,7 +66,7 @@ typedef enum {
     OP_EQUAL, OP_NOT_EQUAL, OP_GREATER, OP_GREATER_EQUAL, OP_LESS, OP_LESS_EQUAL,
     OP_IN, OP_JUMP, OP_JUMP_IF_FALSE, OP_JUMP_IF_TRUE, OP_LOOP, OP_CALL,
     OP_ADD_LOCAL, OP_ADD_CONSTANT, OP_TEST_LT_LOCAL, OP_TEST_LT_CONSTANT, OP_GET_METHOD,
-    OP_CLOSURE, OP_RETURN, OP_ITER, OP_NEXT, OP_IMPORT, OP_ECHO, OP_THROW
+    OP_GLOBAL_SLOT, OP_CLOSURE, OP_RETURN, OP_ITER, OP_NEXT, OP_IMPORT, OP_ECHO, OP_THROW
 } OpCode;
 
 // Entries are linked innermost first and consulted only on failure.
@@ -115,6 +115,7 @@ struct ObjMap {
     size_t count, capacity;
     uint32_t *slots;
     bool module;
+    bool may_have_strings; // A conservative guard for method lookup.
 };
 struct ObjRange {
     Obj obj;
@@ -213,6 +214,7 @@ ObjList *list_new(VM *vm);
 ObjList *list_sized(VM *vm, size_t count);
 void list_push(ObjList *list, Value value);
 ObjMap *map_new(VM *vm);
+uint32_t map_index(ObjMap *map, Value key);
 bool map_get(ObjMap *map, Value key, Value *out);
 bool map_update(ObjMap *map, Value key, Value value);
 bool map_set(ObjMap *map, Value key, Value value);

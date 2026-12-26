@@ -196,5 +196,5 @@ void gc_collect(VM *vm) {
             destroy(o);
         }
     }
-    vm->next_gc = vm->allocated * 2 + 512 * 1024;
+    vm->next_gc = vm->allocated * 2 + 192 * 1024;
 }

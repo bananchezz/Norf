@@ -17,7 +17,7 @@ bool vm_error(VM *vm, const char *format, ...) {
 }
 
 void vm_init(VM *vm, int argc, char **argv) {
-    *vm = (VM){.argc = argc, .argv = argv, .next_gc = 512 * 1024};
+    *vm = (VM){.argc = argc, .argv = argv, .next_gc = 192 * 1024};
     vm->globals = map_new(vm);
     vm->builtins = map_new(vm);
     vm->modules = map_new(vm);
@@ -40,7 +40,8 @@ void define_native(VM *vm, ObjMap *map, const char *name, NativeFn fn) {
 static inline void push(VM *vm, Value value);
 
 static bool property(VM *vm, Value v, ObjString *key, bool direct, Value *out) {
-    if (IS_MAP(v) && map_get(AS_MAP(v), OBJ_VAL(key), out)) return true;
+    if (IS_MAP(v) && AS_MAP(v)->may_have_strings &&
+        map_get(AS_MAP(v), OBJ_VAL(key), out)) return true;
     NativeFn fn = IS_MAP(v) && AS_MAP(v)->module ? NULL : stdlib_method(v, key);
     if (!fn) return vm_error(vm, "unknown property '%s' on %s", key->chars, value_type(v));
     if (direct) {
@@ -314,7 +315,21 @@ static bool dispatch(VM *vm, ObjString **thrown) {
         case OP_NIL: push(vm, NIL_VAL); break;
         case OP_TRUE: push(vm, BOOL_VAL(true)); break;
         case OP_FALSE: push(vm, BOOL_VAL(false)); break;
-        case OP_POP: pop(vm); break;
+        case OP_POP:
+            pop(vm);
+            // Scope exit often drops several slots then takes a back edge.
+            // None of these instructions allocate or raise exceptions.
+            while (*f->ip == OP_POP) { f->ip++; pop(vm); }
+            if (*f->ip == OP_LOOP) {
+                f->ip++;
+                int offset = word(f);
+                f->ip -= offset;
+                if (*f->ip == OP_NEXT) {
+                    f->ip++;
+                    goto next_item;
+                }
+            }
+            break;
         case OP_DUP: push(vm, peek(vm, 0)); break;
         case OP_DUP2:
             push(vm, peek(vm, 1));
@@ -332,26 +347,57 @@ static bool dispatch(VM *vm, ObjString **thrown) {
                     return vm_error(vm, "integer overflow");
                 dst->as.integer = next;
             } else if (!binary_op(vm, OP_ADD, *dst, b, dst)) return false;
-            break;
+            // Consume the immediately following back edge. The loop test
+            // always reloads both operands, including modified bounds.
+            if (*f->ip != OP_LOOP) break;
+            f->ip++;
+            int back = word(f);
+            f->ip -= back;
+            op = (OpCode)*f->ip;
+            if (op != OP_TEST_LT_LOCAL && op != OP_TEST_LT_CONSTANT) break;
+            f->ip++;
         }
+        // fall through
         case OP_TEST_LT_LOCAL: case OP_TEST_LT_CONSTANT: {
             a = vm->stack[f->base + word(f)];
             b = op == OP_TEST_LT_LOCAL ? vm->stack[f->base + word(f)] : constant(f);
             int offset = word(f);
             if (IS_INT(a) && IS_INT(b)) {
                 if (AS_INT(a) >= AS_INT(b)) f->ip += offset;
+                else if (*f->ip == OP_JUMP) {
+                    // A three-part loop branches around the step on entry.
+                    f->ip++;
+                    int skip = word(f);
+                    f->ip += skip;
+                }
             } else {
                 if (!binary_op(vm, OP_LESS, a, b, &result)) return false;
                 if (!AS_BOOL(result)) f->ip += offset;
             }
             break;
         }
-        case OP_GET_GLOBAL:
+        case OP_GLOBAL_SLOT:
+            push(vm, globals->entries[word(f)].value);
+            break;
+        case OP_GET_GLOBAL: {
             a = constant(f);
-            if (!map_get(globals, a, &result) && !map_get(vm->builtins, a, &result))
+            uint32_t n = map_index(globals, a);
+            if (n) {
+                // A function always runs in the module that compiled it. Global
+                // bindings can be updated or appended, never removed. Cache an
+                // index, not a pointer or a value, so growth and rebinding work.
+                // Builtins stay dynamic because later declarations shadow them.
+                if (n - 1 <= UINT16_MAX) {
+                    f->ip[-3] = OP_GLOBAL_SLOT;
+                    f->ip[-2] = (uint8_t)((n - 1) >> 8);
+                    f->ip[-1] = (uint8_t)(n - 1);
+                }
+                result = globals->entries[n - 1].value;
+            } else if (!map_get(vm->builtins, a, &result))
                 return vm_error(vm, "undefined variable '%s'", AS_STRING(a)->chars);
             push(vm, result);
             break;
+        }
         case OP_DEFINE_GLOBAL: map_set(globals, constant(f), pop(vm)); break;
         case OP_SET_GLOBAL:
             a = constant(f);
@@ -432,6 +478,14 @@ static bool dispatch(VM *vm, ObjString **thrown) {
             if (op == OP_ADD && IS_INT(a) && IS_INT(b)) {
                 if (!int_add(AS_INT(a), AS_INT(b), &vm->stack[vm->top - 1].as.integer))
                     return vm_error(vm, "integer overflow");
+#if defined(__GNUC__) || defined(__clang__)
+            } else if (op == OP_MULTIPLY && IS_INT(a) && IS_INT(b)) {
+                if (__builtin_mul_overflow(AS_INT(a), AS_INT(b), &vm->stack[vm->top - 1].as.integer))
+                    return vm_error(vm, "integer overflow");
+            } else if (op == OP_SUBTRACT && IS_INT(a) && IS_INT(b)) {
+                if (__builtin_sub_overflow(AS_INT(a), AS_INT(b), &vm->stack[vm->top - 1].as.integer))
+                    return vm_error(vm, "integer overflow");
+#endif
             } else if (op == OP_LESS && IS_INT(a) && IS_INT(b)) {
                 vm->stack[vm->top - 1] = BOOL_VAL(AS_INT(a) < AS_INT(b));
             } else {
@@ -480,7 +534,8 @@ static bool dispatch(VM *vm, ObjString **thrown) {
             push(vm, OBJ_VAL(it));
             break;
         }
-        case OP_NEXT: {
+        case OP_NEXT:
+        next_item: {
             int count = *f->ip++;
             int offset = word(f);
             ObjIterator *it = (ObjIterator *)AS_OBJ(peek(vm, 0));
