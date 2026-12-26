@@ -365,8 +365,19 @@ static NATIVE(n_count) {
     CHECK_ARGS("count", 1, 1);
     ObjList *list = AS_LIST(self);
     int64_t count = 0;
-    for (size_t i = 0; i < list->count; i++)
-        if (values_equal(list->items[i], args[0])) count++;
+    if (IS_STRING(args[0])) {
+        ObjString *needle = AS_STRING(args[0]);
+        for (size_t i = 0; i < list->count; i++) {
+            Value v = list->items[i];
+            if (!IS_STRING(v)) continue;
+            ObjString *s = AS_STRING(v);
+            if (s == needle || (s->length == needle->length &&
+                !memcmp(s->chars, needle->chars, needle->length))) count++;
+        }
+    } else {
+        for (size_t i = 0; i < list->count; i++)
+            if (values_equal(list->items[i], args[0])) count++;
+    }
     *out = INT_VAL(count);
     return true;
 }

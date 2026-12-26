@@ -1,0 +1,45 @@
+import "json"
+
+func binding() { return 1 }
+func invoke() { return binding() }
+assert(invoke() == 1)
+other := 42
+a := 0
+b := 0
+binding = func() { return 2 }
+assert(invoke() == 2)
+
+func length(x) { return len(x) }
+assert(length([1]) == 1)
+len := func(x) { return 17 }
+assert(length([1]) == 17)
+
+m := {1: "int"}
+assert(m.get(1.0) == "int")
+m["get"] = func(k) { return k }
+assert(m.get(100) == 100)
+m.clear()
+m[1] = "one"
+assert(m.get(1) == "one")
+assert(["x", 123, "x", "z"].count("x") == 2)
+
+func stepping(n) {
+    t := 0
+    for i := 0; i < n; i++ {
+        if i == 2 { n = 4 }
+        if i == 3 { continue }
+        t += i
+    }
+    assert(t == 3)
+    for i := 0.0; i < 10; i += 0.5 { t++ }
+    return t
+}
+assert(stepping(10) == 23)
+numbers := [-9223372036854775808, -999999999999999999, 0, 999999999999999999, 9223372036854775807]
+assert(json.loads(json.dumps(numbers)) == numbers)
+assert(json.loads("\"\\nhello\"") == "\nhello")
+for i in range(10000) {
+    row := json.loads("{\"key\":[10,\"🌈\",42]}")
+    assert(row.key[1] == "🌈")
+}
+print("ok")

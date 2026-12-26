@@ -94,10 +94,10 @@ ObjString *string_copy(VM *vm, const char *chars, size_t length) {
         vm_error(vm, "string is too long");
         length = 0;
     }
-    // A small direct-mapped cache for one-character strings. Compare all
+    // Reuse short immutable strings, including JSON keys. Compare all
     // bytes on a hit so different code points can safely share a bucket.
     ObjString **cached = NULL;
-    if (length && length <= 4 && (length == 1 || (chars[0] & 0x80))) {
+    if (length && length <= 16) {
         unsigned index = (unsigned char)chars[0];
         for (size_t i = 1; i < length; i++) index = (index * 33u) ^ (unsigned char)chars[i];
         index &= 255u;
@@ -109,7 +109,7 @@ ObjString *string_copy(VM *vm, const char *chars, size_t length) {
     for (size_t i = 0; i < length; i++) count += (chars[i] & 0xc0) != 0x80;
     ObjString *s = string_alloc(vm, length, count);
     if (length) memcpy(s->chars, chars, length);
-    if (cached && count == 1) *cached = s;
+    if (cached) *cached = s;
     return s;
 }
 
@@ -236,7 +236,8 @@ static size_t map_slot(ObjMap *m, Value key) {
             if (AS_INT(key) == AS_INT(other)) break;
         } else if (IS_STRING(key) && IS_STRING(other)) {
             if (same_string(AS_STRING(key), AS_STRING(other))) break;
-        } else if (values_equal(key, other)) break;
+        } else if ((key.type == other.type || (IS_NUMBER(key) && IS_NUMBER(other))) &&
+                   values_equal(key, other)) break;
         slot = (slot + 1) & mask;
     }
     return slot;
@@ -250,12 +251,17 @@ static void reindex(ObjMap *m) {
 
 void map_clear(ObjMap *m) {
     m->count = 0;
+    m->may_have_strings = false;
     if (m->capacity) reindex(m);
 }
 
+// One-based indices stay stable across growth, but not deletion.
+uint32_t map_index(ObjMap *m, Value key) {
+    return m->count && value_key(key) ? m->slots[map_slot(m, key)] : 0;
+}
+
 bool map_get(ObjMap *m, Value key, Value *out) {
-    if (!m->count || !value_key(key)) return false;
-    uint32_t n = m->slots[map_slot(m, key)];
+    uint32_t n = map_index(m, key);
     if (!n) return false;
     if (out) *out = m->entries[n - 1].value;
     return true;
@@ -287,6 +293,7 @@ bool map_set(ObjMap *m, Value key, Value value) {
         reindex(m);
         slot = map_slot(m, key);
     } else if (!m->count) slot = map_slot(m, key);
+    if (IS_STRING(key)) m->may_have_strings = true;
     m->entries[m->count++] = (Entry){key, value};
     m->slots[slot] = (uint32_t)m->count;
     return true;

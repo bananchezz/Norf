@@ -79,6 +79,11 @@ static bool read_string(Reader *r, Value *out) {
         const char *start = r->p;
         while (r->p < r->end && (unsigned char)*r->p >= ' ' && *r->p != '\\' && *r->p != '"')
             r->p++;
+        if (!buf.data && r->p < r->end && *r->p == '"') {
+            *out = OBJ_VAL(string_copy(r->vm, start, (size_t)(r->p - start)));
+            r->p++;
+            return true;
+        }
         if (!buffer_add(r->vm, &buf, start, (size_t)(r->p - start))) goto fail;
         if (take(r, '"')) return buffer_finish(r->vm, &buf, out);
         if (!take(r, '\\')) break;
@@ -119,6 +124,15 @@ static bool read_number(Reader *r, Value *out) {
         if (!isfinite(f)) return json_error(r, "number out of range");
         *out = FLOAT_VAL(f);
     } else {
+        // The grammar above already verified every digit. Up to 18 digits
+        // fit in int64_t irrespective of sign, so no libc range check is needed.
+        const char *p = start + (*start == '-');
+        if (r->p - p <= 18) {
+            int64_t n = 0;
+            while (p < r->p) n = n * 10 + (*p++ - '0');
+            *out = INT_VAL(*start == '-' ? -n : n);
+            return true;
+        }
         intmax_t n = strtoimax(start, &end, 10);
         if (errno == ERANGE || n > INT64_MAX || n < INT64_MIN)
             return json_error(r, "integer out of range");
@@ -217,8 +231,17 @@ static bool write_value(Writer *w, Value v, int depth) {
     if (IS_BOOL(v)) return put(w, AS_BOOL(v) ? "true" : "false");
     char number[64];
     if (IS_INT(v)) {
-        snprintf(number, sizeof number, "%" PRId64, AS_INT(v));
-        return put(w, number);
+        // Unsigned magnitude handles INT64_MIN without signed overflow.
+        uint64_t n = (uint64_t)AS_INT(v);
+        if (AS_INT(v) < 0) n = 0 - n;
+        char *end = number + sizeof number;
+        char *next = end;
+        do {
+            *--next = (char)('0' + n % 10);
+            n /= 10;
+        } while (n);
+        if (AS_INT(v) < 0) *--next = '-';
+        return buffer_add(w->vm, &w->buf, next, (size_t)(end - next));
     }
     if (IS_FLOAT(v)) {
         double n = AS_FLOAT(v);
