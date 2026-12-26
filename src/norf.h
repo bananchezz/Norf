@@ -161,6 +161,7 @@ typedef struct {
 } CallFrame;
 struct VM {
     struct HttpState *http;
+    struct Server *server;
     Obj *objects;
     // Weak string caches are discarded before sweeping.
     ObjString *characters[256];
@@ -194,6 +195,7 @@ static inline bool int_add(int64_t a, int64_t b, int64_t *result) {
 bool format_source(const char *src, size_t size);
 bool run_packages(VM *vm);
 void http_shutdown(VM *vm);
+void server_shutdown(VM *vm);
 int norf_main(int argc, char **argv);
 FILE *norf_fopen(const char *path, const char *mode);
 char *norf_realpath(const char *path);

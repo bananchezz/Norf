@@ -1,0 +1,43 @@
+// Adapt a router with dispatch(request) to Norf's local development server.
+import "server"
+import codec "json"
+
+func json(status, data) {
+    return {
+        "status": status,
+        "headers": {"Content-Type": "application/json; charset=utf-8"},
+        "body": codec.dumps(data)
+    }
+}
+
+func handle(app, request) {
+    try {
+        response := app.dispatch(request)
+        server.respond(response.status, response.get("body", ""), response.get("headers", {}))
+    } catch err {
+        // Never expose exceptions, stack traces or request secrets to clients.
+        try { server.respond(500, "Internal Server Error") } catch disconnected { return }
+    }
+}
+
+// A limit of zero serves until stopped. Invalid requests never reach handlers.
+func run(app, port, limit) {
+    assert(type(limit) == "int" && limit >= 0, "expected a nonnegative request count")
+    actual := server.listen(port)
+    print("Listening on http://127.0.0.1:" + str(actual))
+    count := 0
+    try {
+        for limit == 0 || count < limit {
+            request := server.accept()
+            if request == nil { continue }
+            handle(app, request)
+            count++
+        }
+    } catch err {
+        server.close()
+        throw err
+    }
+    server.close()
+}
+
+func serve(app, port) { run(app, port, 0) }

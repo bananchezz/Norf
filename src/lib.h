@@ -72,6 +72,7 @@ NATIVE(http_ready);
 NATIVE(http_poll);
 NATIVE(http_await);
 NATIVE(http_cancel);
+extern const Binding server_functions[];
 extern const Binding http_functions[];
 extern const Binding path_functions[];
 extern const Binding sqlite_functions[];

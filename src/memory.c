@@ -98,6 +98,7 @@ static void destroy(Obj *o) {
 }
 
 void vm_free(VM *vm) {
+    server_shutdown(vm);
     http_shutdown(vm);
     while (vm->objects) {
         Obj *o = vm->objects;

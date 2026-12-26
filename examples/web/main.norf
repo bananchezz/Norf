@@ -1,0 +1,26 @@
+// Local development API. Run with norf examples/web/main.norf [port].
+import router "../../lib/router/main.norf"
+import web "../../lib/web/main.norf"
+import "json"
+import "os"
+
+func main() {
+    port := 8080
+    if len(os.args) > 1 { port = int(os.args[1]) }
+    app := router.new()
+    app.use(func(req) {
+        req.client = "guest"
+        if "x-client" in req.headers { req.client = req.headers["x-client"] }
+    })
+    app.add("GET", "/hello/:name", func(req) {
+        return web.json(200, {"hello": req.params.name, "client": req.client})
+    })
+    app.add("POST", "/echo", func(req) {
+        try {
+            return web.json(200, json.loads(req.body))
+        } catch err {
+            return web.json(400, {"error": "Invalid JSON"})
+        }
+    })
+    web.serve(app, port)
+}

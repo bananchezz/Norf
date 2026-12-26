@@ -299,6 +299,7 @@ bool stdlib_import(VM *vm, ObjString *name, Value *out) {
     else if (string_is(name, "sqlite")) functions = sqlite_functions;
     else if (string_is(name, "io")) functions = io_functions;
     else if (string_is(name, "http")) functions = http_functions;
+    else if (string_is(name, "server")) functions = server_functions;
     else return false;
 
     ObjMap *module = map_new(vm);
