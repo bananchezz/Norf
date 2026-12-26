@@ -1,0 +1,21 @@
+f := 6
+name := "Норф"
+print(f"Привет, {name}! {f} × {f+1} = {f*(f+1)}")
+assert(f'{{{f}}}' == "{6}")
+assert(f"" == "")
+assert(f"{{}}" == "{}")
+assert(f"{nil}" == "nil")
+assert(f"{true},{false}" == "true,false")
+assert(f"{f'{f}'}" == "6")
+assert(f"\x7b\u007d\t\n\0 {f}" == "{}\t\n\0 6")
+assert(f"{ {'x': 1}.x }" == "1")
+assert(f"{func(a = 2) { return a * 2 }()}" == "4")
+func label(text, style = f"[{text}]") {
+    return func(n) { return f"{style} {n+1}" }
+}
+print(label("🙂")(4))
+items := [1]
+func change() { items.append(2); return "→" }
+print(f"{items} {change()} {items}")
+print("ordinary {text}")
+try { print(f"{1/0}") } catch e { print(e) }

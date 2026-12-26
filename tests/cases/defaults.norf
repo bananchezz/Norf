@@ -1,0 +1,31 @@
+func greet(name, prefix = "Hello", suffix = "!") {
+    return prefix + ", " + name + suffix
+}
+print(greet("Norf"))
+print(greet("Норф", "Привет", "."))
+func span(start = 4, stop = start + 2, indexes = list(range(start, stop))) {
+    return indexes
+}
+assert(span() == [4,5])
+assert(span(1,4) == [1,2,3])
+assert(span(3,5,nil) == nil)
+func add(item, bag = []) { bag.append(item); return bag }
+assert(add(2) == [2] && add(3) == [3])
+func bind(scale) {
+    return func(a = 3, f = func(x) { return x * a * scale }) { return f }
+}
+apply := bind(4)
+run := apply()
+assert(run(2) == 24)
+assert(apply(1)(2) == 8)
+calls := 0
+func next() { calls++; return calls }
+func opt(a = next(), b = next()) { return [a, b] }
+assert(opt(nil, 0) == [nil, 0])
+assert(opt(1) == [1, 1])
+assert(opt() == [2, 3])
+func risky(x = 1 / 0) { return x }
+assert(risky("ok") == "ok")
+try { risky() } catch e { print(e) }
+try { greet() } catch e { print(e) }
+try { greet(1,2,3,4) } catch e { print(e) }

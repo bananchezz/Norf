@@ -115,9 +115,13 @@ static bool call(VM *vm, int argc) {
     }
     if (!OBJ_IS(callee, OBJ_CLOSURE)) return vm_error(vm, "cannot call %s", value_type(callee));
     ObjClosure *c = (ObjClosure *)AS_OBJ(callee);
-    if (c->function->arity != argc)
-        return vm_error(vm, "%s: expected %d arguments, got %d",
-                        c->function->name->chars, c->function->arity, argc);
+    ObjFunction *fn = c->function;
+    if (argc != fn->arity && (argc < fn->required || argc > fn->arity)) {
+        if (fn->required == fn->arity)
+            return vm_error(vm, "%s: expected %d arguments, got %d", fn->name->chars, fn->arity, argc);
+        return vm_error(vm, "%s: expected %d to %d arguments, got %d",
+                        fn->name->chars, fn->required, fn->arity, argc);
+    }
     if (vm->frame_count == NORF_MAX_FRAMES)
         return vm_error(vm, "stack overflow (maximum %d frames)", NORF_MAX_FRAMES);
     vm->frames[vm->frame_count++] = (CallFrame){
@@ -300,6 +304,29 @@ static inline uint16_t word(CallFrame *f) {
 
 static inline Value constant(CallFrame *f) {
     return f->closure->function->chunk.constants[word(f)];
+}
+
+// All parts are already strings. A single allocation avoids quadratic copying.
+static bool interpolate(VM *vm, size_t count) {
+    size_t base = vm->top - count;
+    size_t length = 0, characters = 0;
+    for (size_t i = base; i < vm->top; i++) {
+        ObjString *part = AS_STRING(vm->stack[i]);
+        if (part->length > NORF_MAX_ITEMS - length)
+            return vm_error(vm, "interpolated string exceeds size limit");
+        length += part->length;
+        characters += part->count;
+    }
+    ObjString *result = string_alloc(vm, length, characters);
+    char *dest = result->chars;
+    for (size_t i = base; i < vm->top; i++) {
+        ObjString *part = AS_STRING(vm->stack[i]);
+        memcpy(dest, part->chars, part->length);
+        dest += part->length;
+    }
+    vm->top = base;
+    push(vm, OBJ_VAL(result));
+    return true;
 }
 
 static bool dispatch(VM *vm, ObjString **thrown) {
@@ -503,6 +530,19 @@ static bool dispatch(VM *vm, ObjString **thrown) {
         case OP_CALL:
             if (!call(vm, *f->ip++)) return false;
             break;
+        case OP_DEFAULT: {
+            unsigned slot = *f->ip++;
+            int offset = word(f);
+            if (vm->top > f->base + slot) f->ip += offset;
+            break;
+        }
+        case OP_STRINGIFY:
+            a = pop(vm);
+            push(vm, OBJ_VAL(value_string(vm, a, false)));
+            break;
+        case OP_INTERPOLATE:
+            if (!interpolate(vm, word(f))) return false;
+            break;
         case OP_CLOSURE: {
             ObjFunction *fn = (ObjFunction *)AS_OBJ(constant(f));
             ObjClosure *c = closure_new(vm, fn, globals);
@@ -620,8 +660,26 @@ static bool execute(VM *vm) {
     }
 }
 
+static const char *runtime_hint(const char *error) {
+    if (!strncmp(error, "undefined variable", 18))
+        return "Check the spelling or declare a variable with := before using it.";
+    if (!strncmp(error, "index out of", 12))
+        return "Check the index against len(collection).";
+    if (!strcmp(error, "key not found"))
+        return "Use dict.get(key, fallback) when a key may be missing.";
+    if (!strcmp(error, "division by zero") || !strcmp(error, "modulo by zero"))
+        return "Check that the divisor is nonzero before this operation.";
+    if (!strncmp(error, "unknown module", 14))
+        return "Check the module name, .norf path or installed packages.";
+    if (!strncmp(error, "unsupported operands", 20))
+        return "Inspect operand types with type(value).";
+    return NULL;
+}
+
 static void report_error(VM *vm) {
     fprintf(stderr, "%s%s\n", vm->frame_count ? "runtime error: " : "", vm->error);
+    const char *hint = vm->frame_count ? runtime_hint(vm->error) : NULL;
+    if (hint) fprintf(stderr, "  hint: %s\n", hint);
     for (int i = vm->frame_count - 1; i >= 0; i--) {
         CallFrame *frame = &vm->frames[i];
         ObjFunction *fn = frame->closure->function;

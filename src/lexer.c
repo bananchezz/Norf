@@ -4,7 +4,7 @@
 
 void lexer_init(Lexer *lexer, const char *source) {
     if (strncmp(source, "\xef\xbb\xbf", 3) == 0) source += 3;
-    *lexer = (Lexer){source, source, 1};
+    *lexer = (Lexer){source, source, 1, 0};
 }
 
 static bool take(Lexer *lexer, char c) {
@@ -20,13 +20,14 @@ static bool newline(Lexer *lexer) {
         return false;
     }
     lexer->line++;
+    lexer->column_bias = 0;
     lexer->line_start = lexer->cursor;
     return true;
 }
 
 static Token token_at(Lexer *lexer, int previous_line) {
     return (Token){TK_END, lexer->cursor, 0, lexer->line,
-                   (int)(lexer->cursor - lexer->line_start) + 1,
+                   (int)(lexer->cursor - lexer->line_start) + lexer->column_bias + 1,
                    lexer->line != previous_line};
 }
 

@@ -60,6 +60,12 @@ expect_failure() {
 expect_failure 1 UTF-8 "$tmp/nul.norf"
 expect_failure 1 UTF-8 "$tmp/invalid.norf"
 expect_failure 1 'at f (<eval>:1)' -e 'func f() { print(1 / 0) }; f()'
+grep -Fq 'hint: Check that the divisor' "$tmp/err"
+printf '%s\n' 'print(f"ёж {1 + }")' >"$tmp/diagnostic.norf"
+expect_failure 1 'diagnostic.norf:1:17: syntax error: expected expression' --check "$tmp/diagnostic.norf"
+grep -Fq 'print(f"ёж {1 + }")' "$tmp/err"
+grep -Fxq '                  ^' "$tmp/err"
+grep -Fq 'hint: Provide a value' "$tmp/err"
 expect_failure 2 Usage --check
 expect_failure 2 Usage --unknown
 expect_failure 2 missing.norf "$tmp/missing.norf"

@@ -72,6 +72,19 @@ static void release(Parser *p, Temp *until) {
     }
 }
 
+static const char *suggestion(const char *error) {
+    if (strstr(error, "interpolat")) return "Put an expression in { } or escape braces with {{ and }}.";
+    if (strstr(error, "required parameter")) return "Place required parameters before optional ones.";
+    if (strstr(error, "parameter")) return "Use func name(x, y = 0) { ... }.";
+    if (strstr(error, "after statement")) return "Use a newline between statements or check for a missing operator.";
+    if (strstr(error, "expected expression")) return "Provide a value, variable or function call here.";
+    if (strstr(error, "string")) return "Check the closing quote and escaped characters.";
+    if (strstr(error, "already declared")) return "Use = to update a variable instead of declaring it again.";
+    if (strstr(error, "catch")) return "Use try { ... } catch err { ... }.";
+    if (strstr(error, "outside loop")) return "Use break and continue inside a for loop.";
+    return "Check the highlighted token and the preceding delimiters.";
+}
+
 static _Noreturn void fail(Parser *p, Token where, const char *message) {
     // The scanner keeps byte offsets. Count UTF-8 characters only for errors.
     const char *line = p->source;
@@ -80,10 +93,26 @@ static _Noreturn void fail(Parser *p, Token where, const char *message) {
         if (*line == '\r') line++;
         if (*line == '\n') line++;
     }
+    if (where.column < 1) where.column = 1;
     int column = where.column;
     for (int i = 0; i < where.column - 1; i++)
         if ((line[i] & 0xc0) == 0x80) column--;
-    vm_error(p->vm, "%s:%d:%d: syntax error: %s", p->path, where.line, column, message);
+    // Bound the excerpt, preserve UTF-8 boundaries and avoid terminal escapes.
+    size_t at = where.column > 0 ? (size_t)where.column - 1 : 0;
+    size_t start = at > 64 ? at - 64 : 0;
+    while ((line[start] & 0xc0) == 0x80) start++;
+    char excerpt[161], padding[161];
+    size_t n = 0, indent = 0;
+    while (n < sizeof excerpt - 1 && line[start+n] &&
+           line[start+n] != '\n' && line[start+n] != '\r') {
+        unsigned char c = (unsigned char)line[start+n];
+        if (start+n < at && (c & 0xc0) != 0x80) padding[indent++] = c == '\t' ? '\t' : ' ';
+        excerpt[n++] = (c < 32 && c != '\t') || c == 127 ? '?' : (char)c;
+    }
+    while (n && (line[start+n] & 0xc0) == 0x80) n--;
+    excerpt[n] = padding[indent] = '\0';
+    vm_error(p->vm, "%s:%d:%d: syntax error: %s\n  %s\n  %s^\n  hint: %s",
+             p->path, where.line, column, message, excerpt, padding, suggestion(message));
     longjmp(p->error, 1);
 }
 
@@ -499,6 +528,61 @@ static int arguments(Parser *p, TokenKind close) {
     return count;
 }
 
+// Use the regular expression parser on the quoted text, bounded by a private
+// terminator. Nested maps and function literals keep their normal grammar.
+static void formatted(Parser *p, Token token) {
+    Lexer outer = p->lexer;
+    Token following = p->current;
+    Temp *before = p->temps;
+    char *text = temporary(p, token.length);
+    memcpy(text, token.start, token.length - 1);
+    char *end = text + token.length - 1;
+    *end = '\0';
+    char *s = text + 1;
+    int count = 0;
+    while (s < end) {
+        char *start = s;
+        char *dest = start;
+        while (s < end) {
+            if (*s == '{' || *s == '}') {
+                if (*s != s[1]) break;
+                s++;  // Doubled braces contribute one literal character.
+            }
+            *dest++ = *s++;
+        }
+        if (dest > start) {
+            Token part = token;
+            part.start = start - 1;
+            part.column += (int)(start - text) - 1;
+            part.length = (size_t)(dest - start) + 2;
+            literal(p, OBJ_VAL(decode_string(p, part)));
+            count++;
+        }
+        if (s == end) break;
+        if (*s == '}') {
+            token.column += (int)(s - text);
+            fail(p, token, "unmatched '}' in interpolation");
+        }
+        p->lexer = (Lexer){s + 1, text, token.line, token.column - 1};
+        advance(p);
+        if (check(p, TK_RBRACE) || check(p, TK_END))
+            fail(p, p->current, "expected an interpolated expression");
+        expression(p);
+        if (!check(p, TK_RBRACE)) fail(p, p->current, "expected '}' after interpolated expression");
+        emit(p, OP_STRINGIFY);
+        count++;
+        s = text + (p->lexer.cursor - text);
+        if (count > UINT16_MAX) fail(p, token, "too many interpolation parts");
+    }
+    p->lexer = outer;
+    p->current = following;
+    p->previous = token;
+    if (count > UINT16_MAX) fail(p, token, "too many interpolation parts");
+    if (count == 0) literal(p, OBJ_VAL(string_cstr(p->vm, "")));
+    if (count > 1) instruction(p, OP_INTERPOLATE, count);
+    release(p, before);
+}
+
 static bool prefix(Parser *p, bool writable) {
     Token first = advance(p);
     switch (first.kind) {
@@ -513,7 +597,13 @@ static bool prefix(Parser *p, bool writable) {
         }
         case TK_FLOAT: floating(p, first); break;
         case TK_STRING: literal(p, OBJ_VAL(decode_string(p, first))); break;
-        case TK_IDENTIFIER: return variable(p, first, writable);
+        case TK_IDENTIFIER:
+            if (check(p, TK_STRING) && *p->current.start != '`' && spelled(first, "f") &&
+                first.start + first.length == p->current.start) {
+                formatted(p, advance(p));
+                break;
+            }
+            return variable(p, first, writable);
         case TK_FUNC: function(p, string_cstr(p->vm, "<anonymous>")); break;
         case TK_LPAREN:
             expression(p);
@@ -631,6 +721,19 @@ static void function(Parser *p, ObjString *name) {
     while (!check(p, TK_RPAREN)) {
         if (fn->arity == UINT8_MAX) fail(p, p->current, "too many function parameters");
         Token param = consume(p, TK_IDENTIFIER, "expected parameter name");
+        // Omitted arguments are evaluated once per call, left to right.
+        // Previously supplied values (including nil) occupy their slots already.
+        if (match(p, TK_ASSIGN)) {
+            emit(p, OP_DEFAULT);
+            emit(p, fn->arity + 1);
+            int skip = placeholder(p);
+            expression(p);
+            patch(p, skip);
+        } else {
+            if (fn->required != fn->arity)
+                fail(p, param, "required parameter after a default value");
+            fn->required++;
+        }
         add_local(p, param);
         fn->arity++;
         if (!match(p, TK_COMMA)) break;

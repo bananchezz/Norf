@@ -27,7 +27,7 @@ typedef struct {
 
 typedef struct {
     const char *cursor, *line_start;
-    int line;
+    int line, column_bias;  // Initial byte offset of an interpolated expression.
 } Lexer;
 
 void lexer_init(Lexer *lexer, const char *source);
