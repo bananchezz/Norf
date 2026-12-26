@@ -1,0 +1,7 @@
+import "sqlite"
+r := sqlite.query(":memory:", "SELECT ? AS name, ? AS age, ? AS n, ? AS f", ["Лиза", 42, nil, 1.5])
+assert(r == [{"name":"Лиза","age":42,"n":nil,"f":1.5}])
+assert(sqlite.query(":memory:", "SELECT ? AS s", ["'; DROP TABLE x;--"])[0].s == "'; DROP TABLE x;--")
+try { sqlite.query(":memory:","SELECT 1; SELECT 2") } catch err { print("one statement" in err) }
+try { sqlite.query(":memory:","SELECT ?") } catch err { print("parameters" in err) }
+try { sqlite.query(":memory:","SELECT x'FF'") } catch err { print("BLOB" in err) }

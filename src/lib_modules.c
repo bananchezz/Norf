@@ -180,6 +180,42 @@ static NATIVE(os_getenv) {
     return true;
 }
 
+static NATIVE(t_iso) {
+    CHECK_ARGS("time.iso", 0, 1);
+    double seconds = argc && IS_NUMBER(args[0]) ? AS_NUMBER(args[0]) :
+                     argc ? -1.0 : (double)time(NULL);
+    if (!isfinite(seconds) || seconds<0 || seconds>=32535216000.0)
+        return vm_error(vm, "time.iso: expected Unix seconds between 1970 and 3000");
+    time_t ts = (time_t)seconds;
+    struct tm *tm = gmtime(&ts);
+    char text[32];
+    if (!tm || !strftime(text,sizeof text,"%Y-%m-%dT%H:%M:%SZ",tm))
+        return vm_error(vm, "time.iso: invalid date");
+    *out = OBJ_VAL(string_cstr(vm,text));
+    return true;
+}
+
+static NATIVE(t_parse) {
+    CHECK_ARGS("time.parse",1,1);
+    const char *s = cstring(args[0]) ? AS_STRING(args[0])->chars : "";
+    const char *fmt = "0000-00-00T00:00:00Z";
+    if (strlen(s)!=20) return vm_error(vm,"time.parse: expected YYYY-MM-DDTHH:MM:SSZ");
+    for (int i=0;i<20;i++) {
+        if (fmt[i]=='0' ? s[i]<'0' || s[i]>'9' : s[i]!=fmt[i])
+            return vm_error(vm,"time.parse: expected YYYY-MM-DDTHH:MM:SSZ");
+    }
+    int year=atoi(s), month=atoi(s+5), day=atoi(s+8), h=atoi(s+11), m=atoi(s+14), sec=atoi(s+17);
+    bool leap = !(year%4) && (year%100 || !(year%400));
+    int days[] = {31,28+leap,31,30,31,30,31,31,30,31,30,31};
+    if (year<1970 || year>3000 || month<1 || month>12 || day<1 || day>days[month-1] || h>23 || m>59 || sec>59)
+        return vm_error(vm,"time.parse: invalid UTC date");
+    int y=year-1;
+    int64_t total=(year-1970)*365 + y/4 - y/100 + y/400 - (1969/4 - 1969/100 + 1969/400);
+    for (int i=1;i<month;i++) total+=days[i-1];
+    *out=INT_VAL((total+day-1)*86400+h*3600+m*60+sec);
+    return true;
+}
+
 static NATIVE(io_exists) {
     CHECK_ARGS("io.exists", 1, 1);
     if (!cstring(args[0])) return vm_error(vm, "io.exists expects a valid path");
@@ -247,7 +283,7 @@ static const Binding os_functions[] = {{"getenv", os_getenv}, {NULL, NULL}};
 static const Binding io_functions[] = {
     {"list", io_list}, {"mkdir", io_mkdir}, {"read", io_read}, {"write", io_write}, {"append", io_append}, {"exists", io_exists}, {NULL, NULL}
 };
-static const Binding time_functions[] = {{"now", t_now}, {"clock", t_clock}, {NULL, NULL}};
+static const Binding time_functions[] = {{"iso", t_iso}, {"parse", t_parse}, {"now", t_now}, {"clock", t_clock}, {NULL, NULL}};
 static const Binding json_functions[] = {{"loads", json_loads}, {"dumps", json_dumps}, {NULL, NULL}};
 
 bool stdlib_import(VM *vm, ObjString *name, Value *out) {
@@ -259,6 +295,8 @@ bool stdlib_import(VM *vm, ObjString *name, Value *out) {
     else if (string_is(name, "json")) functions = json_functions;
     else if (string_is(name, "os")) functions = os_functions;
     else if (string_is(name, "path")) functions = path_functions;
+    else if (string_is(name, "regex")) functions = regex_functions;
+    else if (string_is(name, "sqlite")) functions = sqlite_functions;
     else if (string_is(name, "io")) functions = io_functions;
     else if (string_is(name, "http")) functions = http_functions;
     else return false;

@@ -74,6 +74,8 @@ NATIVE(http_await);
 NATIVE(http_cancel);
 extern const Binding http_functions[];
 extern const Binding path_functions[];
+extern const Binding sqlite_functions[];
+extern const Binding regex_functions[];
 NATIVE(io_list);
 NATIVE(io_mkdir);
 NATIVE(lib_abs);

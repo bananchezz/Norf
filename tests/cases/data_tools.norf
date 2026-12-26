@@ -1,0 +1,19 @@
+import "time"
+import "path"
+import "regex"
+import "io"
+
+assert(time.iso(0) == "1970-01-01T00:00:00Z")
+date := "2024-02-29T13:14:15Z"
+assert(time.iso(time.parse(date)) == date)
+try { time.parse("2100-02-29T00:00:00Z") } catch err { print("invalid UTC date" in err) }
+assert(regex.match("[a-z]+[0-9]?", "norf3"))
+assert(regex.match("а+.*", "аа🐱"))
+assert(regex.search("\\d+", "№12 и 3") == "12")
+assert(regex.search("^foo", "afoo")==nil)
+assert(regex.search("[^0-9]+$", "id42:Привет") == ":Привет")
+assert(!regex.match("a+b", "b"))
+try { regex.match("[z-a]", "x") } catch err { print("invalid" in err) }
+assert(path.base(path.join("а","б.norf"))=="б.norf")
+assert(path.kind(".")=="dir")
+assert(type(io.list(".")) == "list")

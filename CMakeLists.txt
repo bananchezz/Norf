@@ -8,7 +8,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
     COMMAND norf_embed "${CMAKE_CURRENT_SOURCE_DIR}/src/pkg.norf" "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
     DEPENDS norf_embed src/pkg.norf VERBATIM)
 add_executable(norf
-    src/fmt.c src/pkg.c src/files.c "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
+    src/fmt.c src/pkg.c src/files.c src/lib_sqlite.c src/lib_pattern.c "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
     src/main.c src/platform.c src/lexer.c src/compiler.c src/memory.c src/value.c
     src/operators.c src/vm.c src/stdlib.c src/lib_collections.c
     src/lib_json.c src/lib_modules.c src/lib_strings.c
