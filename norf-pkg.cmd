@@ -1,2 +1,2 @@
 @echo off
-python -I "%~dp0norf-pkg" %*
+"%~dp0norf.exe" pkg %*

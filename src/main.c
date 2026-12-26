@@ -16,7 +16,9 @@ static void usage(FILE *stream) {
     fputs("Norf " NORF_VERSION "\n"
           "Usage: norf [file.norf | -] [arguments...]\n"
           "       norf -e 'code' [arguments...]\n"
-          "       norf --check file.norf\n"
+          "       norf check file.norf | --check file.norf\n"
+          "       norf fmt file.norf     (formatted source to stdout)\n"
+          "       norf pkg <init|add|install|list|update|remove> [arguments...]\n"
           "       norf --repl | --version | --help\n"
           "With no arguments, read stdin or start the interactive console.\n",
           stream);
@@ -77,7 +79,7 @@ static int repl(VM *vm) {
     return ferror(stdin) ? 1 : 0;
 }
 
-static int run_file(VM *vm, const char *path, bool check) {
+static int run_file(VM *vm, const char *path, bool check, bool fmt) {
     bool from_stdin = !strcmp(path, "-");
     FILE *stream = from_stdin ? stdin : norf_fopen(path, "rb");
     if (!stream) { fprintf(stderr, "norf: %s: %s\n", path, strerror(errno)); return 2; }
@@ -87,6 +89,7 @@ static int run_file(VM *vm, const char *path, bool check) {
     if (!from_stdin) fclose(stream);
     if (!src) { fprintf(stderr, "norf: %s\n", vm->error); return 2; }
     bool ok = vm_run(vm, src, n, path, check);
+    if (ok && fmt) ok = format_source(src, n);
     free(src);
     return ok ? 0 : 1;
 }
@@ -96,7 +99,10 @@ int norf_main(int argc, char **argv) {
     if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { usage(stdout); return 0; }
     if (!strcmp(arg, "--version") || !strcmp(arg, "-v")) { puts("Norf " NORF_VERSION); return 0; }
     bool console = !strcmp(arg, "--repl") || (argc == 1 && TERMINAL());
-    bool check = !strcmp(arg, "--check"), eval = !strcmp(arg, "-e");
+    bool tool = argc > 1 && (!strcmp(arg, "pkg") || !strcmp(arg, "fmt") || !strcmp(arg, "check"));
+    bool fmt = tool && !strcmp(arg, "fmt");
+    bool check = !strcmp(arg, "--check") || (tool && strcmp(arg, "pkg"));
+    bool eval = !strcmp(arg, "-e");
     if ((check && argc != 3) || (eval && argc < 3) || (console && argc > 2) ||
         (!console && !check && !eval && *arg == '-' && arg[1])) {
         usage(stderr);
@@ -104,6 +110,12 @@ int norf_main(int argc, char **argv) {
     }
     char *fallback[] = {"-", NULL};
     VM vm;
+    if (tool && !strcmp(arg, "pkg")) {
+        vm_init(&vm, argc - 1, argv + 1);
+        bool ok = run_packages(&vm);
+        vm_free(&vm);
+        return ok ? 0 : 1;
+    }
     if (argc == 1) vm_init(&vm, 1, fallback);
     else if (eval) {
         char *code = argv[2];
@@ -114,7 +126,7 @@ int norf_main(int argc, char **argv) {
         vm_free(&vm);
         return status;
     } else vm_init(&vm, argc - 1, argv + 1);
-    int status = console ? repl(&vm) : run_file(&vm, check ? argv[2] : arg, check);
+    int status = console ? repl(&vm) : run_file(&vm, check ? argv[2] : arg, check, fmt);
     vm_free(&vm);
     return status;
 }

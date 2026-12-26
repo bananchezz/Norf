@@ -1,4 +1,5 @@
 """Install a transitive package tree offline; exercise locks and rollback."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ norf = Path(sys.argv[1]).resolve()
 
 
 def command(*args, fail=False):
-    p = subprocess.run([sys.executable, "-I", root / "norf-pkg", *args], cwd=app,
+    p = subprocess.run([norf, "pkg", *args], cwd=app,
                        capture_output=True, timeout=15)
     assert p.returncode == int(fail), (args, p.stdout, p.stderr)
 
@@ -25,11 +26,16 @@ with tempfile.TemporaryDirectory() as work:
     (dep / "util.norf").write_text("func inc(x) { return x+1 }")
     manifest = dep / "norf.json"
     manifest.write_text(json.dumps({"dependencies": {"base": "../value.norf"}}))
-    command("init", "demo")
+    command("init", "demo", "2.3.4")
+    assert json.loads((app / "norf.json").read_text())["version"] == "2.3.4"
     command("init", "demo", fail=True)
     for invalid in ("../escape", "math", "CON", "a" * 65):
         command("add", invalid, "dep", fail=True)
     command("add", "calc", "dep")
+    lock = app / "norf.lock"
+    records = json.loads(lock.read_text(encoding="utf-8"))
+    assert records["dependencies"]["calc/base"]["sha256"]["main.norf"] == hashlib.sha256((app / "value.norf").read_bytes()).hexdigest()
+    lock.write_text(json.dumps(records, indent=2, sort_keys=True))
     command("list")
     command("install")
     (app / "src").mkdir()
@@ -43,7 +49,7 @@ with tempfile.TemporaryDirectory() as work:
     (app / "value.norf").write_text("v := 6\n")
     command("install", fail=True)
     check(42)
-    command("update")
+    command("update", "calc")
     check(7)
     manifest.write_text(json.dumps({"dependencies": {"cycle": "."}}))
     command("update", fail=True)

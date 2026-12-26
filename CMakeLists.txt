@@ -1,23 +1,29 @@
 cmake_minimum_required(VERSION 3.16)
-project(Norf VERSION 0.2.0 LANGUAGES C)
+project(Norf VERSION 0.3.0 LANGUAGES C)
 include(GNUInstallDirs)
 include(CTest)
 
+add_executable(norf_embed scripts/embed.c)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
+    COMMAND norf_embed "${CMAKE_CURRENT_SOURCE_DIR}/src/pkg.norf" "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
+    DEPENDS norf_embed src/pkg.norf VERBATIM)
 add_executable(norf
+    src/fmt.c src/pkg.c src/files.c "${CMAKE_CURRENT_BINARY_DIR}/pkg.inc"
     src/main.c src/platform.c src/lexer.c src/compiler.c src/memory.c src/value.c
     src/operators.c src/vm.c src/stdlib.c src/lib_collections.c
     src/lib_json.c src/lib_modules.c src/lib_strings.c
     src/http_transport.c src/lib_http.c)
+target_include_directories(norf PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(norf PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(WIN32)
-    target_link_libraries(norf PRIVATE shell32)
+    target_link_libraries(norf PRIVATE shell32 bcrypt)
 endif()
 if(MSVC)
     target_compile_options(norf PRIVATE /W4 /utf-8)
     target_compile_definitions(norf PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(norf PRIVATE -Wall -Wextra -Wpedantic)
-    target_link_libraries(norf PRIVATE m)
+    target_link_libraries(norf PRIVATE m ${CMAKE_DL_LIBS})
 endif()
 
 install(TARGETS norf RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -2,6 +2,10 @@ CC ?= cc
 CFLAGS ?= -O3
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
+CPPFLAGS += -Ibuild
+ifeq ($(shell uname -s),Linux)
+LDLIBS += -ldl
+endif
 WARNINGS = -Wall -Wextra -Wpedantic
 SOURCES := $(sort $(wildcard src/*.c))
 HEADERS := $(wildcard src/*.h)
@@ -17,6 +21,14 @@ norf: $(OBJECTS)
 build:
 	mkdir -p $@
 
+build/embed: scripts/embed.c | build
+	$(CC) -std=c11 -O2 $< -o $@
+
+build/pkg.inc: src/pkg.norf build/embed
+	./build/embed $< $@
+
+build/pkg.o: build/pkg.inc
+
 build/%.o: src/%.c $(HEADERS) Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 $(WARNINGS) -c $< -o $@
 
@@ -30,9 +42,9 @@ test: norf
 bench: norf
 	./norf benchmarks/workloads.norf
 
-build/norf-sanitize: $(SOURCES) $(HEADERS) Makefile | build
+build/norf-sanitize: build/pkg.inc $(SOURCES) $(HEADERS) Makefile | build
 	$(CC) $(CPPFLAGS) -std=c11 -O1 -g $(WARNINGS) -fno-omit-frame-pointer \
-		-fsanitize=address,undefined -fno-sanitize-recover=all $(SOURCES) -o $@ -lm
+		-fsanitize=address,undefined -fno-sanitize-recover=all $(SOURCES) -o $@ $(LDLIBS) -lm
 
 sanitize: build/norf-sanitize
 	sh tests/run.sh ./build/norf-sanitize
@@ -51,8 +63,8 @@ verify-release:
 dist: test
 	sh scripts/package.sh ./norf
 
-build/norf-static: $(SOURCES) $(HEADERS) Makefile | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 $(WARNINGS) -static -s $(SOURCES) -o $@ -lm
+build/norf-static: build/pkg.inc $(SOURCES) $(HEADERS) Makefile | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 $(WARNINGS) -static -s $(SOURCES) -o $@ $(LDLIBS) -lm
 
 dist-static: build/norf-static
 	sh tests/run.sh ./build/norf-static

@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define NORF_VERSION "0.2.0"
+#define NORF_VERSION "0.3.0"
 #define NORF_MAX_ITEMS 16777216
 #define NORF_MAX_FRAMES 512
 
@@ -188,6 +188,8 @@ static inline bool int_add(int64_t a, int64_t b, int64_t *result) {
 #endif
 }
 
+bool format_source(const char *src, size_t size);
+bool run_packages(VM *vm);
 int norf_main(int argc, char **argv);
 FILE *norf_fopen(const char *path, const char *mode);
 char *norf_realpath(const char *path);

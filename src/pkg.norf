@@ -1,0 +1,161 @@
+// Embedded by scripts/embed.c. Package code is data and is never imported here.
+import "io"
+import "os"
+import "path"
+import "json"
+import "http"
+
+reserved := "math strings json http io time os random path sqlite regex server and break continue else false for func if import in nil not or package return true var".split()
+letters := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+actual := {}
+locked := {}
+refresh := nil
+budget := 67108864
+filesLeft := 4096
+
+func safeName(s, file) {
+    assert(type(s) == "string" && s && len(s) <= 128, "invalid name")
+    low := s.lower()
+    assert(low not in ["con","prn","aux","nul"] && !(len(low)==4 && low[:3] in ["com","lpt"] && low[3] in "0123456789"), "reserved filename")
+    if !file { assert(s[0] in letters && len(s) <= 64 && low not in reserved, "reserved or invalid package name") }
+    for c in s { assert(c in letters || c in "0123456789" || (file && c == "-"), "invalid name") }
+}
+
+func readText(p) {
+    assert(path.kind(p) == "file", "expected regular file: " + p)
+    return io.read(p)
+}
+
+func metadata(p) {
+    data := json.loads(readText(p))
+    assert(type(data) == "dict" && type(data.get("dependencies", {})) == "dict", "invalid metadata")
+    return data
+}
+
+func save(p, data) { io.write(p, json.dumps(data) + "\n") }
+
+func resolve(base, deps, dest, prefix, stack) {
+    assert(len(stack) <= 17, "dependency depth exceeded")
+    names := {}
+    for key in sorted(deps.keys()) {
+        safeName(key, false)
+        assert(key.lower() not in names && len(actual)<256, "duplicate name or dependency limit")
+        names[key.lower()] = true
+        source := deps[key]
+        assert(type(source) == "string" && source && "\0" not in source, "expected source")
+        id := prefix + key
+        prev := locked.get(id)
+        renew := refresh == "*" || refresh == id.split("/")[0]
+        if !renew && prev != nil { assert(prev.source == source, "source changed: " + id) }
+        target := path.join(dest,key)
+        io.mkdir(target)
+        spec := {"name":key,"dependencies":{}}
+        files := {}
+        var dir
+        if "://" in source {
+            assert(source.startswith("https://") && source.endswith(".norf") && !("?" in source || "#" in source || "@" in source || "\\" in source), "use a direct HTTPS .norf URL")
+            assert(renew || prev != nil, "review URL before pinning with update")
+            r := http.get(source, {"timeout":30})
+            assert(r.status == 200, "package HTTP " + str(r.status))
+            files["main.norf"] = r.body
+        } else {
+            p := source
+            if !p.startswith("/") && !(len(p)>2 && p[1]==":") { p = path.join(base,p) }
+            if path.kind(p) == "dir" {
+                dir = path.resolve(p)
+                assert(dir not in stack, "dependency cycle at " + id)
+                manifest := path.join(dir,"norf.json")
+                if path.kind(manifest) != "missing" { spec = metadata(manifest) }
+                for file in sorted(io.list(dir)) {
+                    if file.endswith(".norf") {
+                        safeName(file[:-5],true)
+                        files[file] = path.join(dir,file)
+                    }
+                }
+            } else {
+                assert(p.endswith(".norf"),"expected a directory or .norf file")
+                files["main.norf"] = p
+            }
+        }
+        assert("main.norf" in files,"missing main.norf in " + id)
+        hashes := {}
+        seen := {}
+        for file, value in files {
+            assert(file.lower() not in seen, "case-insensitive filename collision")
+            seen[file.lower()] = true
+            raw := value
+            if "://" not in source { raw = readText(value) }
+            budget -= bytesIn(raw)
+            filesLeft--
+            assert(budget >= 0 && filesLeft >= 0 && "\0" not in raw, "invalid or oversized module")
+            hashes[file] = sha256(raw)
+            io.write(path.join(target,file),raw)
+        }
+        record := {"source":source,"sha256":hashes,"version":spec.get("version")}
+        if !renew && prev != nil { assert(record == prev,id + " changed, review before update") }
+        actual[id] = record
+        save(path.join(target,"norf.json"),spec)
+        if spec.get("dependencies") {
+            children := path.join(target,"norf_modules")
+            io.mkdir(children)
+            resolve(dir,spec.dependencies,children,id+"/",stack + [dir])
+        }
+    }
+}
+
+func main() {
+    a := os.args
+    if len(a)==1 || a[1] in ["-h","--help","help"] {
+        print("norf pkg init NAME [VERSION] | add NAME SOURCE | list | install | update [NAME] | remove NAME")
+        return
+    }
+    cmd := a[1]
+    if cmd == "init" {
+        assert(len(a) in [3,4], "usage: norf pkg init NAME [VERSION]")
+        safeName(a[2],false)
+        assert(path.kind("norf.json") == "missing", "norf.json already exists")
+        version := "0.1.0"
+        if len(a)==4 { version = a[3] }
+        parts := version.split(".")
+        assert(len(parts)==3, "expected major.minor.patch")
+        for part in parts {
+            assert(part && len(part)<=9, "invalid version")
+            for c in part { assert(c in "0123456789", "invalid version") }
+        }
+        save(path.join(stage,"norf.json"), {"name":a[2],"version":version,"dependencies":{}})
+        return
+    }
+    assert(cmd in ["add","list","update","remove","install"], "unknown package command")
+    project := metadata("norf.json")
+    deps := project.get("dependencies",{})
+    project.dependencies = deps
+    if cmd=="list" {
+        for k in sorted(deps.keys()) { print(k, deps[k]) }
+        return
+    }
+    assert(path.kind("norf_modules") == "missing" || (path.kind("norf_modules") == "dir" && path.kind("norf_modules/.norf-managed") == "file"), "refusing to replace unmanaged norf_modules")
+    pinned := path.kind("norf.lock") != "missing"
+    if pinned { locked = metadata("norf.lock").dependencies }
+    if cmd == "add" {
+        assert(len(a)==4, "usage: norf pkg add NAME SOURCE")
+        safeName(a[2],false)
+        refresh = a[2]
+        deps[refresh] = a[3]
+    } else if cmd == "remove" {
+        assert(len(a)==3 && a[2] in deps, "expected existing dependency")
+        refresh = a[2]
+        deps.pop(refresh)
+    } else if cmd == "update" {
+        assert(len(a)==2 || (len(a)==3 && a[2] in deps), "usage: norf pkg update [NAME]")
+        refresh = "*"
+        if len(a)==3 { refresh = a[2] }
+    } else { assert(len(a)==2, "usage: norf pkg install") }
+    dest := path.join(stage,"norf_modules")
+    io.mkdir(dest)
+    io.write(path.join(dest,".norf-managed"),"")
+    cwd := path.resolve(".")
+    resolve(cwd,deps,dest,"",[cwd])
+    if pinned && refresh==nil { assert(actual==locked,"lock mismatch, review before update") }
+    save(path.join(stage,"norf.lock"),{"dependencies":actual})
+    if cmd=="add" || cmd=="remove" { save(path.join(stage,"norf.json"),project) }
+}
