@@ -59,7 +59,19 @@ typedef struct {
 void bind_all(VM *vm, ObjMap *map, const Binding *bindings);
 void bind_collections(VM *vm, ObjMap *map);
 extern const Binding string_methods[];
-bool curl_transfer(VM *vm, const Buffer *config, Buffer *response);
+typedef struct {
+    const char *method, *url, *body;
+    ObjMap *headers;
+    long timeout;
+} HttpRequest;
+
+bool http_submit(VM *vm, const HttpRequest *request, bool async, Value *out);
+bool http_response(VM *vm, Buffer *headers, Buffer *body, Value *out);
+NATIVE(http_timer);
+NATIVE(http_ready);
+NATIVE(http_poll);
+NATIVE(http_await);
+NATIVE(http_cancel);
 extern const Binding http_functions[];
 extern const Binding path_functions[];
 NATIVE(io_list);

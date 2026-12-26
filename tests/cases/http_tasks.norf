@@ -1,0 +1,21 @@
+import "http"
+
+assert(http.poll() == 0)
+immediate := http.timer(0)
+assert(http.ready(immediate))
+assert(http.poll(200) == 1)
+assert(http.await(immediate) == nil)
+assert(!http.cancel(immediate))
+try { http.await(immediate) } catch err { print(err) }
+next := http.timer(2)
+assert(http.poll(2000) == 1)
+assert(http.ready(next))
+http.await(next)
+
+pending := []
+for i in range(32) { pending.append(http.timer(60000)) }
+assert(http.poll() == 0)
+try { http.timer(0) } catch err { print("32" in err) }
+for id in pending { assert(http.cancel(id)) }
+assert(http.poll() == 0)
+assert(http.await(http.timer(1)) == nil)

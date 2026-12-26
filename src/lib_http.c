@@ -14,30 +14,17 @@ static bool ascii_token(const char *s) {
     return true;
 }
 
-static bool put(VM *vm, Buffer *buf, const char *s) {
-    return buffer_add(vm, buf, s, strlen(s));
-}
-
-// Only option values can come from the script. Quote them for curl's config
-// grammar, including backslashes and all line terminators.
-static bool escaped(VM *vm, Buffer *buf, const char *s) {
-    while (*s) {
-        size_t n = strcspn(s, "\r\n\t\"\\");
-        if (!buffer_add(vm, buf, s, n)) return false;
-        s += n;
-        if (!*s) break;
-        char c = *s++;
-        char pair[2] = {'\\', c == '\n' ? 'n' : c == '\r' ? 'r' : c == '\t' ? 't' : c};
-        if (!buffer_add(vm, buf, pair, 2)) return false;
+static bool header_is(const char *name, const char *lower) {
+    for (; *name; name++, lower++) {
+        char c = *name;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 'a' - 'A');
+        if (c != *lower) return false;
     }
-    return true;
+    return !*lower;
 }
 
-static bool option(VM *vm, Buffer *b, const char *key, const char *s) {
-    return put(vm, b, key) && put(vm, b, " = \"") && escaped(vm, b, s) && put(vm, b, "\"\n");
-}
-
-static bool config(VM *vm, Buffer *b, const char *method, Value url, Value options, Value body) {
+static bool send_request(VM *vm, const char *method, Value url, Value options,
+                         Value body, bool async, Value *out) {
     if (!plain(url) || !ascii_token(method)) return vm_error(vm, "http: invalid URL or method");
     const char *u = AS_STRING(url)->chars;
     if ((strncmp(u, "https://", 8) && strncmp(u, "http://", 7)) || strpbrk(u, "\r\n\t "))
@@ -45,7 +32,8 @@ static bool config(VM *vm, Buffer *b, const char *method, Value url, Value optio
     const char *authority = strstr(u, "://") + 3;
     size_t host = strcspn(authority, "/?#");
     if (!host || memchr(authority, '@', host)) return vm_error(vm, "http: invalid host or embedded credentials");
-    int timeout = 15;
+    HttpRequest request = {.method = method, .url = u, .timeout = 15};
+    size_t size = strlen(method) + AS_STRING(url)->length;
     if (!IS_NIL(options)) {
         if (!IS_MAP(options) || AS_MAP(options)->module) return vm_error(vm, "http: expected options dict");
         ObjMap *opts = AS_MAP(options);
@@ -57,37 +45,39 @@ static bool config(VM *vm, Buffer *b, const char *method, Value url, Value optio
             if (string_is(key, "timeout")) {
                 if (!IS_INT(v) || AS_INT(v) < 1 || AS_INT(v) > 300)
                     return vm_error(vm, "http: timeout must be 1..300 seconds");
-                timeout = (int)AS_INT(v);
+                request.timeout = (long)AS_INT(v);
             } else if (string_is(key, "body") && IS_NIL(body)) {
                 body = v;
             } else if (string_is(key, "headers")) {
                 if (!IS_MAP(v) || AS_MAP(v)->module) return vm_error(vm, "http: expected headers dict");
-                ObjMap *headers = AS_MAP(v);
+                ObjMap *headers = request.headers = AS_MAP(v);
+                if (headers->count > 256) return vm_error(vm, "http: too many headers");
                 for (size_t j = 0; j < headers->count; j++) {
                     Entry h = headers->entries[j];
                     if (!plain(h.key) || !ascii_token(AS_STRING(h.key)->chars) ||
                         !plain(h.value) || strpbrk(AS_STRING(h.value)->chars, "\r\n"))
                         return vm_error(vm, "http: invalid header");
-                    if (!put(vm, b, "header = \"") || !put(vm, b, AS_STRING(h.key)->chars) ||
-                        !put(vm, b, ": ") || !escaped(vm, b, AS_STRING(h.value)->chars) ||
-                        !put(vm, b, "\"\n")) return false;
+                    // Framing is owned by libcurl. Conflicting lengths could
+                    // desynchronize a persistent connection.
+                    const char *name = AS_STRING(h.key)->chars;
+                    if (header_is(name, "content-length") || header_is(name, "transfer-encoding"))
+                        return vm_error(vm, "http: framing headers are managed automatically");
+                    size += AS_STRING(h.key)->length + AS_STRING(h.value)->length + 4;
                 }
             } else return vm_error(vm, "http: unknown or duplicate option");
         }
     }
-    char seconds[12];
-    snprintf(seconds, sizeof seconds, "%d", timeout);
-    if (!option(vm, b, "max-time", seconds) || !option(vm, b, "request", method) ||
-        !option(vm, b, "url", u)) return false;
-    if (strcmp(method, "HEAD") == 0 && !put(vm, b, "head\n")) return false;
     if (!IS_NIL(body)) {
         if (!plain(body)) return vm_error(vm, "http: body must be text without NUL");
-        if (!option(vm, b, "data-raw", AS_STRING(body)->chars)) return false;
+        if (!strcmp(method, "HEAD")) return vm_error(vm, "http: HEAD cannot have a body");
+        request.body = AS_STRING(body)->chars;
+        size += AS_STRING(body)->length;
     }
-    return b->len <= 1024 * 1024 || vm_error(vm, "http: request exceeds 1 MiB");
+    if (size > 1024 * 1024) return vm_error(vm, "http: request exceeds 1 MiB");
+    return http_submit(vm, &request, async, out);
 }
 
-static bool parse_response(VM *vm, Buffer *buf, Value *out) {
+bool http_response(VM *vm, Buffer *buf, Buffer *body, Value *out) {
     if (!buf->len) return vm_error(vm, "http: empty response");
     char *line = buf->data, *end = line + buf->len;
     int status;
@@ -116,41 +106,39 @@ static bool parse_response(VM *vm, Buffer *buf, Value *out) {
             line = nl + 1;
         }
     } while (status < 200);
-    if (!utf8_valid(line, (size_t)(end - line))) return vm_error(vm, "http: response is not UTF-8");
+    if (!utf8_valid(body->data, body->len)) return vm_error(vm, "http: response is not UTF-8");
     ObjMap *result = map_new(vm);
     map_set(result, OBJ_VAL(string_cstr(vm, "status")), INT_VAL(status));
     map_set(result, OBJ_VAL(string_cstr(vm, "headers")), OBJ_VAL(headers));
-    map_set(result, OBJ_VAL(string_cstr(vm, "body")), OBJ_VAL(string_copy(vm, line, (size_t)(end-line))));
+    map_set(result, OBJ_VAL(string_cstr(vm, "body")), OBJ_VAL(string_copy(vm, body->len ? body->data : "", body->len)));
     *out = OBJ_VAL(result);
     return true;
 invalid:
     return vm_error(vm, "http: malformed response headers");
 }
 
-static bool send_request(VM *vm, const char *method, Value url, Value options, Value body, Value *out) {
-    Buffer b = {0}, response = {0};
-    bool ok = config(vm, &b, method, url, options, body) &&
-              curl_transfer(vm, &b, &response) && parse_response(vm, &response, out);
-    free(b.data);
-    free(response.data);
-    return ok;
-}
-
 static NATIVE(http_get) {
     CHECK_ARGS("http.get", 1, 2);
-    return send_request(vm, "GET", args[0], argc > 1 ? args[1] : NIL_VAL, NIL_VAL, out);
+    return send_request(vm, "GET", args[0], argc > 1 ? args[1] : NIL_VAL, NIL_VAL, false, out);
 }
 
 static NATIVE(http_post) {
     CHECK_ARGS("http.post", 2, 3);
     if (!plain(args[1])) return vm_error(vm, "http.post: expected text body");
-    return send_request(vm, "POST", args[0], argc > 2 ? args[2] : NIL_VAL, args[1], out);
+    return send_request(vm, "POST", args[0], argc > 2 ? args[2] : NIL_VAL, args[1], false, out);
 }
 
 static NATIVE(http_request) {
     CHECK_ARGS("http.request", 2, 3);
     if (!plain(args[0])) return vm_error(vm, "http.request: expected method");
-    return send_request(vm, AS_STRING(args[0])->chars, args[1], argc > 2 ? args[2] : NIL_VAL, NIL_VAL, out);
+    return send_request(vm, AS_STRING(args[0])->chars, args[1], argc > 2 ? args[2] : NIL_VAL, NIL_VAL, false, out);
+}
+
+static NATIVE(http_start) {
+    CHECK_ARGS("http.start", 2, 3);
+    if (!plain(args[0])) return vm_error(vm, "http.start: expected method");
+    return send_request(vm, AS_STRING(args[0])->chars, args[1], argc > 2 ? args[2] : NIL_VAL,
+                        NIL_VAL, true, out);
 }
 
 static NATIVE(http_encode) {
@@ -174,5 +162,7 @@ static NATIVE(http_encode) {
 
 const Binding http_functions[] = {
     {"get", http_get}, {"post", http_post}, {"request", http_request}, {"encode", http_encode},
+    {"start", http_start}, {"timer", http_timer}, {"ready", http_ready},
+    {"poll", http_poll}, {"await", http_await}, {"cancel", http_cancel},
     {NULL, NULL}
 };
