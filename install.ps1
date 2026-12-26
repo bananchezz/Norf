@@ -69,7 +69,7 @@ if ($source -ine $target) {
         if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
     }
 }
-foreach ($helper in @('norf-pkg','norf-pkg.cmd')) {
+foreach ($helper in @('norf-pkg','norf-pkg.cmd','libcurl-x64.dll','sqlite3.dll')) {
     $from = Join-Path $PSScriptRoot $helper
     $to = Join-Path $bin $helper
     if ([IO.File]::Exists($from) -and $from -ine $to) {

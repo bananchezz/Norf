@@ -1,0 +1,21 @@
+pkgname=norf-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Norf scripting language and command-line tools'
+arch=('x86_64')
+url='https://github.com/bananchezz/Norf'
+license=('MIT')
+depends=('glibc' 'curl' 'sqlite' 'openssl' 'ca-certificates')
+provides=("norf=$pkgver")
+conflicts=('norf')
+options=('!strip' '!debug')
+source=("$url/releases/download/v$pkgver/norf-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('@HASH@')
+
+package() {
+    cd "$srcdir/norf-$pkgver-linux-x86_64"
+    install -Dm755 norf "$pkgdir/usr/bin/norf"
+    install -Dm755 norf-pkg "$pkgdir/usr/bin/norf-pkg"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/norf/LICENSE"
+    cp -R third_party "$pkgdir/usr/share/licenses/norf/"
+}
