@@ -1,0 +1,25 @@
+{
+  "name": "norf",
+  "displayName": "Norf",
+  "description": "Norf source highlighting, snippets, completion and syntax diagnostics.",
+  "publisher": "bananchezz",
+  "version": "0.3.0",
+  "license": "MIT",
+  "repository": {"type": "git", "url": "https://github.com/bananchezz/Norf.git"},
+  "engines": {"vscode": "^1.85.0"},
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:norf"],
+  "capabilities": {"untrustedWorkspaces": {"supported": false}},
+  "contributes": {
+    "languages": [{"id":"norf","aliases":["Norf","norf"],"extensions":[".norf"],"configuration":"./language-configuration.json"}],
+    "grammars": [{"language":"norf","scopeName":"source.norf","path":"./syntaxes/norf.tmLanguage.json"}],
+    "snippets": [{"language":"norf","path":"./snippets/norf.json"}],
+    "configuration": {
+      "title": "Norf",
+      "properties": {
+        "norf.executablePath": {"type":"string","default":"norf","scope":"machine","description":"Norf executable for syntax checks. Use an absolute path or norf from PATH."}
+      }
+    }
+  }
+}

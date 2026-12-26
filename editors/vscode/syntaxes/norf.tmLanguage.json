@@ -1,0 +1,20 @@
+{
+  "scopeName": "source.norf",
+  "patterns": [
+    {"name":"comment.line.norf","match":"(//|#).*$"},
+    {"include":"#comment"},
+    {"name":"string.quoted.double.norf","begin":"\"","end":"\"","patterns":[{"include":"#escape"}]},
+    {"name":"string.quoted.single.norf","begin":"'","end":"'","patterns":[{"include":"#escape"}]},
+    {"name":"string.quoted.other.norf","begin":"`","end":"`"},
+    {"name":"keyword.control.norf","match":"\\b(if|else|for|in|break|continue|return|try|catch|throw|package|import|and|or|not)\\b"},
+    {"name":"storage.type.norf","match":"\\b(func|var)\\b"},
+    {"name":"constant.language.norf","match":"\\b(nil|true|false)\\b"},
+    {"name":"constant.numeric.norf","match":"\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*(\\.[0-9_]+)?([Ee][-+]?[0-9_]+)?)\\b"},
+    {"name":"entity.name.function.norf","match":"\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"},
+    {"name":"keyword.operator.norf","match":"[:+*/%<>=!&|-]+"}
+  ],
+  "repository": {
+    "comment":{"name":"comment.block.norf","begin":"/\\*","end":"\\*/","patterns":[{"include":"#comment"}]},
+    "escape":{"name":"constant.character.escape.norf","match":"\\\\."}
+  }
+}

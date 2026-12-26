@@ -1,0 +1,7 @@
+{
+  "Function":{"prefix":"func","body":["func ${1:name}(${2:arg}) {","\t$0","}"]},
+  "Loop":{"prefix":"forin","body":["for ${1:item} in ${2:items} {","\t$0","}"]},
+  "Catch an error":{"prefix":"try","body":["try {","\t$1","} catch ${2:err} {","\tprint($2)","}"]},
+  "Print":{"prefix":"print","body":["print($0)"]},
+  "Main":{"prefix":"main","body":["func main() {","\t$0","}"]}
+}
