@@ -15,6 +15,7 @@ OBJECTS := $(SOURCES:src/%.c=build/%.o)
 
 all: norf
 
+# Build the embedded package program before compiling its translation unit.
 norf: $(OBJECTS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS) -lm
 
@@ -33,9 +34,11 @@ build/%.o: src/%.c $(HEADERS) Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 $(WARNINGS) -c $< -o $@
 
 integration: norf
+	python3 tests/check-tools.py ./norf
 	python3 tests/check-packages.py ./norf
 	python3 tests/check-http.py ./norf --tls
 	python3 tests/check-web.py ./norf
+	python3 tests/check-telegram.py ./norf
 
 test: norf
 	sh tests/run.sh ./norf

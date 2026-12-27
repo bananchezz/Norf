@@ -9,16 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 case "$work" in /*) ;; *) work=$PWD/$work ;; esac
 
-# Compute the manifest from the expected filenames, without trusting arbitrary
-# paths from the manifest itself. Both missing and extra records are errors.
-(
-    cd dist
-    sha256sum "$name-linux-aarch64.tar.gz" "$name-linux-x86_64.tar.gz" \
-        "$name-macos-aarch64.tar.gz" "$name-macos-x86_64.tar.gz" \
-        "$name-src.tar.gz" "$name-src.zip" "$name-windows-x86_64.zip" >"$work/sums"
-    diff -u SHA256SUMS "$work/sums"
-)
-echo "All seven archive checksums match"
+python3 scripts/checksums.py dist --check
 
 mkdir "$work/src" "$work/zip"
 tar -xzf "dist/$name-src.tar.gz" -C "$work/src"
@@ -26,8 +17,8 @@ unzip -q "dist/$name-src.zip" -d "$work/zip"
 source_root=$work/src/$name
 diff -qr "$source_root" "$work/zip/$name"
 for path in .github .gitignore .gitattributes Makefile CMakeLists.txt README.md README.en.md CHANGELOG.md \
-    BUILDING.md INSTALL.md RELEASE_NOTES.md LICENSE third_party \
-    main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib docs examples tests benchmarks scripts src; do
+    BUILDING.md INSTALL.md INSTALL.en.md RELEASE_NOTES.md LICENSE third_party \
+    main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib docs examples tests benchmarks scripts src editors packaging; do
     diff -qr "$path" "$source_root/$path"
 done
 test ! -e "$source_root/norf" && test ! -e "$source_root/norf.exe" || exit 1
@@ -39,6 +30,12 @@ for target in linux-aarch64 linux-x86_64 macos-aarch64 macos-x86_64 windows-x86_
     case "$target" in
         windows-*)
             unzip -q "dist/$package.zip" -d "$work"
+            for dll in libcurl-x64.dll sqlite3.dll; do
+                cmp "$root/$dll" "build/cross/$dll"
+                mv "$root/$dll" "$work/"
+            done
+            diff -qr build/cross/third_party/win-libs "$root/third_party/win-libs"
+            mv "$root/third_party/win-libs" "$work/"
             binary=norf.exe
             build=build/cross/$target.exe
             ;;

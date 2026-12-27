@@ -27,7 +27,7 @@ awk -v dir="$tmp" '
     }
     snippet { print > snippet }
     END { if (snippet || !count) exit 1 }
-' README.md README.en.md INSTALL.md docs/*.md
+' README.md README.en.md INSTALL.md INSTALL.en.md docs/*.md
 
 (
     cd "$tmp"

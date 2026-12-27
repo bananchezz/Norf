@@ -23,11 +23,17 @@ pack_tar() {
         tar --uid 0 --gid 0 --uname root --gname root --format ustar -czf "$1" "$2"
     fi
 }
-mkdir "$root" "$root/src" "$tmp/archives"
-cp -R .github .gitignore .gitattributes Makefile CMakeLists.txt README.md README.en.md CHANGELOG.md BUILDING.md \
-    INSTALL.md RELEASE_NOTES.md LICENSE third_party main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib \
-    docs examples tests benchmarks scripts "$root/"
-cp src/*.c src/*.h "$root/src/"
+mkdir "$root" "$tmp/archives"
+if [ -e .git ] && command -v git >/dev/null 2>&1; then
+    # Use the index as an allowlist, including during local builds.
+    git ls-files -z >"$tmp/tracked"
+    tar -cf "$tmp/tracked.tar" --null -T "$tmp/tracked"
+    tar -xf "$tmp/tracked.tar" -C "$root"
+else
+    cp -R .github .gitignore .gitattributes Makefile CMakeLists.txt README.md README.en.md CHANGELOG.md BUILDING.md \
+        INSTALL.md INSTALL.en.md RELEASE_NOTES.md LICENSE third_party main.norf install.sh install.ps1 norf-pkg norf-pkg.cmd lib \
+        docs examples tests benchmarks scripts editors packaging src "$root/"
+fi
 chmod 755 "$root/norf-pkg" "$root/install.sh"
 if find "$root" \( -type l -o -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'norf_modules' -o -name '__pycache__' \) -print | grep -q .; then
     echo "Refusing to package links, secrets or generated files" >&2
@@ -47,6 +53,10 @@ package() {
     test -s "$program"
     cp -R "$root" "$tmp/$target"
     cp "$program" "$tmp/$target/$exe"
+    if [ "$exe" = norf.exe ]; then
+        cp build/cross/libcurl-x64.dll build/cross/sqlite3.dll "$tmp/$target/"
+        cp -R build/cross/third_party/win-libs "$tmp/$target/third_party/"
+    fi
     chmod 755 "$tmp/$target/$exe" "$tmp/$target/install.sh"
     (
         cd "$tmp"
@@ -63,7 +73,17 @@ if [ "$input" = --release ]; then
         package "$target" "build/cross/$target"
     done
     package windows-x86_64 build/cross/windows-x86_64.exe
-    (cd "$tmp/archives" && sha256sum *.tar.gz *.zip >SHA256SUMS)
+    python3 scripts/checksums.py "$tmp/archives"
+    mkdir -p build/stage
+    for target in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64 windows-x86_64; do
+        stage="build/stage/$name-$target"
+        if [ -e "$stage" ]; then
+            # Preserve previous staging trees instead of removing unknown user files.
+            archive=$(mktemp -d "build/stage/.previous.XXXXXXXX")
+            mv "$stage" "$archive/"
+        fi
+        mv "$tmp/$name-$target" "$stage"
+    done
 else
     os=$(uname -s | tr '[:upper:]' '[:lower:]')
     package "$os-$(uname -m)-local${2:-}" "$binary"

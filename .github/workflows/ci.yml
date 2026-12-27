@@ -3,6 +3,7 @@ on:
   push:
     branches: ['**']
   pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       macos:
@@ -25,46 +26,70 @@ jobs:
       - name: Configure
         if: runner.os != 'Windows'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Configure MinGW
+      - name: Configure MinGW and verify Windows libraries
         if: runner.os == 'Windows'
-        run: cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
+        run: |
+          python scripts/windows-libs.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel
-      - name: Test
-        working-directory: build
-        run: ctest --output-on-failure
-      - name: Test HTTP, HTTPS, Telegram and package pins
+      - run: ctest --test-dir build --output-on-failure
+      - name: Network, dependencies and tooling
         if: runner.os == 'Linux'
         run: |
+          python3 tests/check-tools.py build/norf
           python3 tests/check-packages.py build/norf
           python3 tests/check-http.py build/norf --tls
-      - name: Test Windows network and packages
-        if: runner.os == 'Windows'
-        run: |
-          python tests/check-packages.py build/norf.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/check-http.py build/norf.exe
-      - name: Check Windows programs and Unicode paths
-        if: runner.os == 'Windows'
-        run: python tests/check-target.py build/norf.exe
-      - name: Check Windows installation and upgrades in a temporary directory
+          python3 tests/check-web.py build/norf
+          python3 tests/check-telegram.py build/norf
+          python3 editors/vscode/test.py build/norf
+      - name: Check Windows installation and programs
         if: runner.os == 'Windows'
         shell: powershell
-        run: .\tests\install.ps1 -Binary .\build\norf.exe
+        run: |
+          foreach ($check in 'tools','packages','http','web','telegram','target') {
+              python "tests/check-$check.py" build/norf.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          .\tests\install.ps1 -Binary .\build\norf.exe
 
   sanitizers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: make sanitize CC=clang
+      - run: |
+          export ASAN_OPTIONS=detect_leaks=1
+          make sanitize CC=clang
+          python3 tests/check-http.py build/norf-sanitize --tls
+          python3 tests/check-packages.py build/norf-sanitize
+          python3 tests/check-web.py build/norf-sanitize
+          python3 tests/check-telegram.py build/norf-sanitize
 
-  # The workflow has no permission to create GitHub Releases.
+  # Files stay in Actions. This workflow has no release or repository write access.
   archives:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: python3 -m pip install --target build/tools --no-deps ziglang==0.14.1
-      - run: make release
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis libarchive-tools zstd
+          python3 -m pip install --target build/tools --no-deps ziglang==0.14.1
+          python3 scripts/windows-libs.py
+          make release
+          for package in linux windows vscode; do
+            sh scripts/build-installers.sh "$package"
+          done
+          python3 scripts/checksums.py dist --installers
+          make verify-release
+      - name: Test Debian package installation, upgrade and removal on the runner
+        run: |
+          sudo dpkg -i dist/norf-*-linux-x86_64.deb
+          sudo dpkg -i dist/norf-*-linux-x86_64.deb
+          norf --version
+          norf main.norf
+          norf pkg --help
+          sudo dpkg -r norf
+          test ! -f /usr/bin/norf
       - uses: actions/upload-artifact@v7
         with:
           name: norf-archives
@@ -83,65 +108,79 @@ jobs:
         with:
           name: norf-archives
           path: dist
-      - name: Check Linux ARM64 archive and installer
+      - name: Linux ARM64 archive and package
         if: runner.os == 'Linux'
         working-directory: dist
         run: |
           sha256sum --check SHA256SUMS
           archive=$(echo norf-*-linux-aarch64.tar.gz)
           tar -xzf "$archive"
+          sudo dpkg -i norf-*-linux-aarch64.deb
+          norf --version
+          sudo dpkg -r norf
           cd "${archive%.tar.gz}"
           sh tests/run.sh ./norf
           python3 tests/check-target.py ./norf
           python3 tests/check-http.py ./norf --tls
           python3 tests/check-packages.py ./norf
-      - name: Check Windows archive and installer
+          python3 tests/check-web.py ./norf
+          python3 tests/check-telegram.py ./norf
+      - name: Windows archive, PowerShell and NSIS installers
         if: runner.os == 'Windows'
         working-directory: dist
         shell: powershell
         run: |
           $file = Get-Item norf-*-windows-x86_64.zip
-          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
-          if ((Get-Content SHA256SUMS) -notcontains "$hash  $($file.Name)") { throw 'Checksum mismatch' }
+          $setup = Get-Item norf-*-setup.exe
+          foreach ($asset in $file,$setup) {
+              $hash = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash
+              if ((Get-Content SHA256SUMS) -notcontains "$hash  $($asset.Name)") { throw 'Checksum mismatch' }
+          }
           Expand-Archive -LiteralPath $file.FullName -DestinationPath .
           Set-Location $file.BaseName
-          python tests/check-target.py norf.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($check in 'target','packages','http','web','telegram') {
+              python "tests/check-$check.py" norf.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           .\tests\install.ps1 -Binary .\norf.exe
+          .\packaging\windows\test.ps1 -Setup $setup.FullName
 
-  # Use a single Mac for source and archive checks. Pull requests have no archive.
   macos:
     needs: archives
-    if: ${{ !cancelled() && (needs.archives.result == 'success' || needs.archives.result == 'skipped') }}
     runs-on: ${{ inputs.macos || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v7
-      - name: Build and test on macOS
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
-          ctest --test-dir build --output-on-failure
-          python3 tests/check-packages.py build/norf
-          python3 tests/check-http.py build/norf
       - uses: actions/download-artifact@v8
-        if: needs.archives.result == 'success'
         with:
           name: norf-archives
           path: dist
-      - name: Check macOS archive and installer
-        if: needs.archives.result == 'success'
-        working-directory: dist
+      - name: Build and verify both unsigned macOS installers
         run: |
-          shasum -a 256 -c SHA256SUMS
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          mkdir -p build/stage
+          for file in dist/norf-*-macos-*.tar.gz; do tar -xzf "$file" -C build/stage; done
+          sh scripts/build-installers.sh macos
+          python3 scripts/checksums.py dist --macos
+          python3 scripts/checksums.py dist --macos --check
+      - name: Build from source and check the matching release archive
+        run: |
+          cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-native --parallel
+          ctest --test-dir build-native --output-on-failure
           case "$(uname -m)" in
             arm64) arch=aarch64 ;;
             x86_64) arch=x86_64 ;;
             *) exit 1 ;;
           esac
-          archive=$(echo norf-*-macos-"$arch".tar.gz)
-          tar -xzf "$archive"
-          cd "${archive%.tar.gz}"
+          cd build/stage/norf-*-macos-"$arch"
           sh tests/run.sh ./norf
-          python3 tests/check-target.py ./norf
-          python3 tests/check-http.py ./norf
-          python3 tests/check-packages.py ./norf
+          for test in target packages http tools web telegram; do
+            python3 "tests/check-$test.py" ./norf
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: norf-mac-installers
+          path: |
+            dist/*.pkg
+            dist/SHA256SUMS
+          retention-days: 7

@@ -96,7 +96,7 @@ case "$target" in
         # Bundle notices in one file, so uninstall never removes unknown files.
         find "$stage/$name/third_party" -type f -exec sh -c 'for f do printf "\n%s\n" "${f##*/}"; cat "$f"; done' sh {} + > "$tmp/THIRD_PARTY.txt"
         test -s "$tmp/THIRD_PARTY.txt"
-        makensis -V2 "-DNOTICES=$tmp/THIRD_PARTY.txt" "-DVERSION=$version" "-DINPUT=$stage/$name" "-DOUTPUT=$tmp/$name-setup.exe" packaging/windows/setup.nsi
+        LC_ALL=C.UTF-8 makensis -V2 "-DNOTICES=$tmp/THIRD_PARTY.txt" "-DVERSION=$version" "-DINPUT=$stage/$name" "-DOUTPUT=$tmp/$name-setup.exe" packaging/windows/setup.nsi
         mv "$tmp/$name-setup.exe" "$dist/"
         ;;
     macos)
