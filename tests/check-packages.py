@@ -14,6 +14,7 @@ def command(*args, fail=False):
     p = subprocess.run([norf, "pkg", *args], cwd=app,
                        capture_output=True, timeout=15)
     assert p.returncode == int(fail), (args, p.stdout, p.stderr)
+    return p.stdout
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -56,6 +57,46 @@ with tempfile.TemporaryDirectory() as work:
     check(7)
     command("remove", "calc")
     assert not (app / "norf_modules" / "calc").exists()
+    # Valid aliases can shadow dictionary methods, even in a lock or manifest.
+    for name in ("get", "keys", "pop"):
+        command("add", name, "value.norf")
+        command("install")
+    assert command("list").splitlines() == [b"get value.norf", b"keys value.norf", b"pop value.norf"]
+    command("add", "GET", "value.norf", fail=True)
+    command("remove", "keys")
+    command("remove", "pop")
+    command("update", "get")
+
+    # A targeted operation may only refresh its exact root and its descendants.
+    project = app / "norf.json"
+    modules = app / "norf_modules"
+
+    def snapshot():
+        return {p: p.read_bytes() for p in (project, lock, *modules.rglob("*")) if p.is_file()}
+
+    def reject_unrelated_changes():
+        before = snapshot()
+        for args in (("install",), ("update", "get"), ("add", "get", "dep"),
+                     ("add", "new", "value.norf"), ("remove", "get")):
+            command(*args, fail=True)
+            assert snapshot() == before, args
+
+    manifest.write_text(json.dumps({"get": "metadata", "dependencies": {"base": "../value.norf"}}))
+    command("add", "getter", "dep")
+    original = (dep / "main.norf").read_bytes()
+    (dep / "main.norf").write_bytes(original + b"\n")
+    reject_unrelated_changes()
+    (dep / "main.norf").write_bytes(original)
+    manifest.write_text(json.dumps({"dependencies": {"base": "../value.norf", "get": "../value.norf"}}))
+    reject_unrelated_changes()
+    command("update", "getter")
+    assert "getter/get" in json.loads(lock.read_text())["dependencies"]
+    manifest.write_text(json.dumps({"dependencies": {"base": "../value.norf"}}))
+    reject_unrelated_changes()
+    command("update", "getter")
+    command("remove", "get")
+    assert set(json.loads(lock.read_text())["dependencies"]) == {"getter", "getter/base"}
+    command("install")
     command("add", "bad", "http://example.invalid/x.norf", fail=True)
     (app / "norf_modules" / ".norf-managed").unlink()
     command("install", fail=True)

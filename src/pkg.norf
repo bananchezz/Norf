@@ -8,7 +8,7 @@ import "http"
 reserved := "math strings json http io time os random path sqlite regex server and break continue else false for func if import in nil not or package return true var".split()
 letters := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 actual := {}
-locked := {}
+locked := nil
 refresh := nil
 budget := 67108864
 filesLeft := 4096
@@ -26,9 +26,17 @@ func readText(p) {
     return io.read(p)
 }
 
+// User-defined fields and package names can shadow dictionary methods.
+func field(data, key, fallback = nil) {
+    if key in data { return data[key] }
+    return fallback
+}
+
+func renewing(id) { return refresh == "*" || refresh == id.split("/")[0] }
+
 func metadata(p) {
     data := json.loads(readText(p))
-    assert(type(data) == "dict" && type(data.get("dependencies", {})) == "dict", "invalid metadata")
+    assert(type(data) == "dict" && type(field(data, "dependencies", {})) == "dict", "invalid metadata")
     return data
 }
 
@@ -37,16 +45,20 @@ func save(p, data) { io.write(p, json.dumps(data) + "\n") }
 func resolve(base, deps, dest, prefix, stack) {
     assert(len(stack) <= 17, "dependency depth exceeded")
     names := {}
-    for key in sorted(deps.keys()) {
+    for key in sorted(deps) {
         safeName(key, false)
         assert(key.lower() not in names && len(actual)<256, "duplicate name or dependency limit")
         names[key.lower()] = true
         source := deps[key]
         assert(type(source) == "string" && source && "\0" not in source, "expected source")
         id := prefix + key
-        prev := locked.get(id)
-        renew := refresh == "*" || refresh == id.split("/")[0]
-        if !renew && prev != nil { assert(prev.source == source, "source changed: " + id) }
+        renew := renewing(id)
+        var prev
+        if !renew && locked != nil {
+            assert(id in locked, "unlocked dependency: " + id + ", review before update")
+            prev = locked[id]
+            assert(prev.source == source, "source changed: " + id)
+        }
         target := path.join(dest,key)
         io.mkdir(target)
         spec := {"name":key,"dependencies":{}}
@@ -91,11 +103,11 @@ func resolve(base, deps, dest, prefix, stack) {
             hashes[file] = sha256(raw)
             io.write(path.join(target,file),raw)
         }
-        record := {"source":source,"sha256":hashes,"version":spec.get("version")}
-        if !renew && prev != nil { assert(record == prev,id + " changed, review before update") }
+        record := {"source":source,"sha256":hashes,"version":field(spec, "version")}
+        if prev != nil { assert(record == prev,id + " changed, review before update") }
         actual[id] = record
         save(path.join(target,"norf.json"),spec)
-        if spec.get("dependencies") {
+        if field(spec, "dependencies") {
             children := path.join(target,"norf_modules")
             io.mkdir(children)
             resolve(dir,spec.dependencies,children,id+"/",stack + [dir])
@@ -127,15 +139,13 @@ func main() {
     }
     assert(cmd in ["add","list","update","remove","install"], "unknown package command")
     project := metadata("norf.json")
-    deps := project.get("dependencies",{})
-    project.dependencies = deps
+    deps := field(project, "dependencies", {})
     if cmd=="list" {
-        for k in sorted(deps.keys()) { print(k, deps[k]) }
+        for k in sorted(deps) { print(k, deps[k]) }
         return
     }
     assert(path.kind("norf_modules") == "missing" || (path.kind("norf_modules") == "dir" && path.kind("norf_modules/.norf-managed") == "file"), "refusing to replace unmanaged norf_modules")
-    pinned := path.kind("norf.lock") != "missing"
-    if pinned { locked = metadata("norf.lock").dependencies }
+    if path.kind("norf.lock") != "missing" { locked = metadata("norf.lock").dependencies }
     if cmd == "add" {
         assert(len(a)==4, "usage: norf pkg add NAME SOURCE")
         safeName(a[2],false)
@@ -143,8 +153,13 @@ func main() {
         deps[refresh] = a[3]
     } else if cmd == "remove" {
         assert(len(a)==3 && a[2] in deps, "expected existing dependency")
+        safeName(a[2],false)
         refresh = a[2]
-        deps.pop(refresh)
+        remaining := {}
+        for name, source in deps {
+            if name != refresh { remaining[name] = source }
+        }
+        deps = remaining
     } else if cmd == "update" {
         assert(len(a)==2 || (len(a)==3 && a[2] in deps), "usage: norf pkg update [NAME]")
         refresh = "*"
@@ -155,7 +170,14 @@ func main() {
     io.write(path.join(dest,".norf-managed"),"")
     cwd := path.resolve(".")
     resolve(cwd,deps,dest,"",[cwd])
-    if pinned && refresh==nil { assert(actual==locked,"lock mismatch, review before update") }
+    if locked != nil {
+        for id in locked {
+            assert(renewing(id) || id in actual, "missing dependency: " + id + ", review before update")
+        }
+    }
     save(path.join(stage,"norf.lock"),{"dependencies":actual})
-    if cmd=="add" || cmd=="remove" { save(path.join(stage,"norf.json"),project) }
+    if cmd=="add" || cmd=="remove" {
+        project.dependencies = deps
+        save(path.join(stage,"norf.json"),project)
+    }
 }
