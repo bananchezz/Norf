@@ -21,13 +21,13 @@ compile_target() {
     shift 2
     printf 'Building %s\n' "$label"
     "$ZIG" cc -target "$target" -std=c11 -O3 -Wall -Wextra -Wpedantic \
-        -s src/*.c -o "build/cross/$label" -lm "$@"
+        -Ibuild -s src/*.c -o "build/cross/$label" -lm "$@"
 }
 for arch in x86_64 aarch64; do
-    compile_target "linux-$arch" "$arch-linux-musl" -static
+    compile_target "linux-$arch" "$arch-linux-gnu.2.28" -ldl
     compile_target "macos-$arch" "$arch-macos.12.0"
 done
-compile_target windows-x86_64.exe x86_64-windows-gnu -lshell32
+compile_target windows-x86_64.exe x86_64-windows-gnu -lshell32 -lbcrypt -lws2_32
 
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64|Linux-aarch64) sh tests/run.sh "build/cross/linux-$(uname -m)" ;;

@@ -11,7 +11,7 @@ SOURCES := $(sort $(wildcard src/*.c))
 HEADERS := $(wildcard src/*.h)
 OBJECTS := $(SOURCES:src/%.c=build/%.o)
 
-.PHONY: all clean install test integration sanitize bench dist dist-static release verify-release
+.PHONY: all clean install test integration sanitize bench dist release verify-release
 
 all: norf
 
@@ -35,6 +35,7 @@ build/%.o: src/%.c $(HEADERS) Makefile | build
 integration: norf
 	python3 tests/check-packages.py ./norf
 	python3 tests/check-http.py ./norf --tls
+	python3 tests/check-web.py ./norf
 
 test: norf
 	sh tests/run.sh ./norf
@@ -62,13 +63,6 @@ verify-release:
 
 dist: test
 	sh scripts/package.sh ./norf
-
-build/norf-static: build/pkg.inc $(SOURCES) $(HEADERS) Makefile | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 $(WARNINGS) -static -s $(SOURCES) -o $@ $(LDLIBS) -lm
-
-dist-static: build/norf-static
-	sh tests/run.sh ./build/norf-static
-	sh scripts/package.sh ./build/norf-static -static
 
 clean:
 	$(RM) $(OBJECTS) norf build/norf-sanitize build/norf-static
