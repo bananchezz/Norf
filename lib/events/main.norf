@@ -30,6 +30,19 @@ func bus() {
     func on(event, callback) { return subscribe(event, callback, false) }
     func once(event, callback) { return subscribe(event, callback, true) }
 
+    func count(event) {
+        if event not in listeners { return 0 }
+        return len(listeners[event])
+    }
+
+    func clear(event) {
+        if event not in listeners { return 0 }
+        entries := listeners.pop(event)
+        // Old snapshots must not remove a newly registered callback.
+        for sub in entries { sub.detached = true }
+        return len(entries)
+    }
+
     func emit(event, payload) {
         results := []
         if event not in listeners { return results }
@@ -45,5 +58,5 @@ func bus() {
         }
         return results
     }
-    return {"on": on, "once": once, "off": off, "emit": emit}
+    return {"on": on, "once": once, "off": off, "emit": emit, "count": count, "clear": clear}
 }

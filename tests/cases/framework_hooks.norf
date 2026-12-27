@@ -1,0 +1,39 @@
+import events "../../lib/events/main.norf"
+import router "../../lib/router/main.norf"
+
+bus := events.bus()
+assert(bus.count("event") == 0 && bus.clear("event") == 0)
+func echo(payload) { return payload }
+bus.on("other", echo)
+bus.on("event", func(payload) {
+    assert(bus.clear("event") == 2)
+    assert(bus.count("event") == 0)
+    bus.once("event", echo)
+    return 1
+})
+bus.once("event", echo)
+assert(bus.count("event") == 2)
+assert(bus.emit("event", 2) == [1, 2])
+assert(bus.count("event") == 1)
+assert(bus.emit("event", 3) == [3])
+assert(bus.count("event") == 0 && bus.count("other") == 1)
+
+app := router.new()
+app.use(func(req) {
+    if req.params.id == "private" { return {"status": 403} }
+})
+app.add("GET", "/:id", func(req) { return {"status": 200} })
+app.after(func(req, res) {
+    res.id = req.params.get("id", "missing")
+})
+app.after(func(req, res) { return f"{res.status} {res.id}" })
+src := {"method": "GET", "path": "/42", "params": {"id": "untouched"}}
+assert(app.dispatch(src) == "200 42")
+assert(src.params.id == "untouched")
+assert(app.dispatch({"method": "GET", "path": "/private"}) == "403 private")
+app.after(func(req, res) {
+    app.after(func(req, res) { return res + "!" })
+})
+assert(app.dispatch({"method": "POST", "path": "/"}) == "404 missing")
+assert(app.dispatch(src) == "200 42!")
+print("Framework hooks passed")

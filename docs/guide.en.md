@@ -148,6 +148,23 @@ Publish a directory containing `main.norf`, any sibling `.norf` files, a license
 
 [router.new()](../lib/router/main.norf) creates an in-process router. `add(method, pattern, handler)` registers a route. `dispatch(request)` matches the first route and fills `req.params` without percent decoding. `use(fn)` registers middleware after matching. Return `nil` to continue or a response to short-circuit the handler. Missing routes return 404.
 
+`count(name)` returns the number of active subscriptions for an event. `clear(name)` removes them and returns the number removed. Both return zero for unknown events.
+
+`app.after(fn)` runs response hooks in registration order, including for early responses from `use` and 404s. Return a replacement response or `nil` to keep the current one. This example prints `404` and removes the subscription.
+
+```norf
+import "events"
+import "router"
+
+bus := events.bus()
+bus.on("status", func(code) { print(code) })
+assert(bus.count("status") == 1)
+app := router.new()
+app.after(func(req, res) { bus.emit("status", res.status) })
+app.dispatch({"method": "GET", "path": "/missing"})
+assert(bus.clear("status") == 1)
+```
+
 Save the following program in `demo/main.norf` and run `norf main.norf`. Alternatively, start `norf examples/web/main.norf 8080` from the archive root for the [complete API](../examples/web/main.norf) including `POST /echo`.
 
 ```norf

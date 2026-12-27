@@ -69,6 +69,23 @@ norf pkg add prices https://raw.githubusercontent.com/OWNER/REPO/COMMIT/main.nor
 
 [router.new()](../lib/router/main.norf) создаёт маршрутизатор внутри программы. `add(method, pattern, handler)` добавляет маршрут. `dispatch(request)` ищет первое совпадение, пропускает строку запроса после `?` и подставляет параметры в `req.params` без декодирования. Если совпадений нет, результат содержит `status` 404. `use(fn)` добавляет обработчик перед маршрутом. Возврат `nil` передаёт управление дальше, другое значение сразу становится ответом. Серверный порт маршрутизатор не открывает.
 
+`count(name)` возвращает число активных подписок события, `clear(name)` снимает их и возвращает число удалённых подписок. Оба метода возвращают 0 для неизвестного события.
+
+`app.after(fn)` вызывает обработчик с запросом и ответом в порядке регистрации, включая досрочный ответ из `use` и статус 404. Верните новый ответ для замены или `nil`, чтобы сохранить текущий. Пример выводит `404` и снимает подписку.
+
+```norf
+import "events"
+import "router"
+
+bus := events.bus()
+bus.on("status", func(code) { print(code) })
+assert(bus.count("status") == 1)
+app := router.new()
+app.after(func(req, res) { bus.emit("status", res.status) })
+app.dispatch({"method": "GET", "path": "/missing"})
+assert(bus.clear("status") == 1)
+```
+
 ## Локальный веб-API
 
 В корне распакованного архива запустите [пример](../examples/web/main.norf) и откройте в браузере адрес [http://127.0.0.1:8080/hello/Norf](http://127.0.0.1:8080/hello/Norf). Программа вернёт JSON с именем и значением `client`. Остановите её сочетанием Ctrl+C.

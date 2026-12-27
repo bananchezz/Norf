@@ -3,10 +3,16 @@
 func new() {
     routes := []
     middleware := []
+    responders := []
 
     func use(hook) {
         assert(type(hook) == "func", "expected middleware function")
         middleware.append(hook)
+    }
+
+    func after(hook) {
+        assert(type(hook) == "func", "expected response middleware function")
+        responders.append(hook)
     }
 
     func add(method, pattern, handler) {
@@ -39,15 +45,13 @@ func new() {
         return params
     }
 
-    func dispatch(request) {
-        method := request.method.upper()
-        path := request.path.split("?")[0].split("/")
+    func resolve(req) {
+        method := req.method.upper()
+        path := req.path.split("?")[0].split("/")
         for route in routes {
             if route.method != method { continue }
             params := match(route.parts, path)
             if params == nil { continue }
-            // Avoid clashing with a user-supplied "copy" field.
-            req := dict(request)
             req.params = params
             for hook in middleware[:] {
                 response := hook(req)
@@ -55,7 +59,20 @@ func new() {
             }
             return route.handler(req)
         }
+        req.params = {}
         return {"status": 404, "body": "Not Found"}
     }
-    return {"use": use, "add": add, "dispatch": dispatch}
+
+    func dispatch(request) {
+        // Hooks added during a request start with the next dispatch.
+        pending := len(responders)
+        req := dict(request)
+        response := resolve(req)
+        for i in range(pending) {
+            result := responders[i](req, response)
+            if result != nil { response = result }
+        }
+        return response
+    }
+    return {"use": use, "after": after, "add": add, "dispatch": dispatch}
 }
