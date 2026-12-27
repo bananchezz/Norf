@@ -1,0 +1,53 @@
+import "os"
+import "kernels.norf"
+
+func step(x) { return (x*7 + 11) % 997 }
+
+func functions(n) {
+    total := 0
+    for i in range(n) { total += step(i) }
+    return total
+}
+
+func roundtrip(n) {
+    import "json"
+    payload := os.args[3]
+    total := 0
+    for i in range(n) {
+        encoded := json.dumps(json.loads(payload))
+        assert(encoded == payload)
+        total += len(encoded)
+    }
+    return total
+}
+
+func size(r) {
+    assert(r.status == 200 && r.body == "42")
+    return len(r.body)
+}
+
+func requests(n) {
+    import "http"
+    url := os.args[3]
+    total := 0
+    if os.args[1] == "concurrent" && os.args[4] == "parallel" {
+        pending := []
+        for i in range(n) { pending.append(http.start("GET", url)) }
+        for id in pending { total += size(http.await(id)) }
+    } else {
+        for i in range(n) { total += size(http.get(url)) }
+    }
+    return total
+}
+
+tasks := {"counter": kernels.counter, "range": kernels.iterate,
+          "histogram": kernels.histogram, "lists": kernels.lists,
+          "text": kernels.text, "cycles": kernels.cycles,
+          "functions": functions, "json": roundtrip,
+          "http": requests, "concurrent": requests}
+task := tasks[os.args[1]]
+n := int(os.args[2])
+print("ready")
+input("")
+print(task(n))
+input("")
