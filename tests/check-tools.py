@@ -19,6 +19,8 @@ with tempfile.TemporaryDirectory() as d:
     before = subprocess.check_output([exe,p])
     p.write_bytes(subprocess.check_output([exe,'fmt',p]))
     assert subprocess.check_output([exe,p]) == before
+    raw = b'print(`one\r\ntwo\nthree`)\n'
+    assert subprocess.check_output([exe, 'fmt', '-'], input=raw) == raw
     for command in ["check","fmt","--check"]:
         x = subprocess.run([exe,command,"-"],input=b'print(1 + )',capture_output=True)
         assert x.returncode == 1 and b"<stdin>:1:" in x.stderr and not x.stdout

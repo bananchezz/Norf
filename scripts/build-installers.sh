@@ -40,7 +40,7 @@ Maintainer: Norf contributors <368330866+bananchezz@users.noreply.github.com>
 Section: interpreters
 Priority: optional
 Installed-Size: $size
-Depends: libc6 (>= 2.28), libcurl4 | libcurl4t64, libsqlite3-0, libssl3 | libssl3t64 | libssl1.1, ca-certificates
+Depends: libc6 (>= 2.28), libcurl4 (>= 7.66.0) | libcurl4t64, libsqlite3-0, libssl3 | libssl3t64 | libssl1.1, ca-certificates
 Homepage: https://github.com/bananchezz/Norf
 Description: Norf scripting language and command-line tools
  Compact bytecode interpreter for automation, libraries and network applications.

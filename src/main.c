@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#include <fcntl.h>
 #include <io.h>
 #define TERMINAL() _isatty(_fileno(stdin))
 #else
@@ -109,6 +110,14 @@ int norf_main(int argc, char **argv) {
         return 2;
     }
     char *fallback[] = {"-", NULL};
+#ifdef _WIN32
+    // Text mode translates CR/LF even inside raw string literals.
+    if (fmt && (_setmode(_fileno(stdout), _O_BINARY) == -1 ||
+                (!strcmp(argv[2], "-") && _setmode(_fileno(stdin), _O_BINARY) == -1))) {
+        perror("norf fmt");
+        return 2;
+    }
+#endif
     VM vm;
     if (tool && !strcmp(arg, "pkg")) {
         vm_init(&vm, argc - 1, argv + 1);

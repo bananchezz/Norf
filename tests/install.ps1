@@ -28,11 +28,14 @@ try {
     try { & $installer -NoPath } catch { $missing = $_.Exception.Message -like 'Missing *' }
     if (!$missing) { throw 'Expected an error for a missing executable.' }
     Copy-Item -LiteralPath $Binary -Destination (Join-Path $temp 'norf.exe')
+    foreach ($dll in 'libcurl-x64.dll', 'sqlite3.dll') {
+        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $Binary) $dll) -Destination $temp
+    }
     foreach ($tool in 'norf-pkg', 'norf-pkg.cmd') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "..\$tool") -Destination $temp
     }
     & $installer -NoPath
-    foreach ($tool in 'norf-pkg', 'norf-pkg.cmd') {
+    foreach ($tool in 'norf-pkg', 'norf-pkg.cmd', 'libcurl-x64.dll', 'sqlite3.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $bin $tool))) { throw "Missing $tool" }
     }
     $exe = Join-Path $bin 'norf.exe'
