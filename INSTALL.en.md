@@ -2,7 +2,9 @@
 
 # Installing Norf 0.3.0
 
-Development takes place on `release/0.3.0`. Public downloads below become available once the [v0.3.0 draft release](https://github.com/bananchezz/Norf/releases/tag/v0.3.0) is published. Select an asset under **Assets**. The prebuilt interpreter and `norf pkg` require no compiler or Python.
+Choose your download from the table below or under **Assets** on the [v0.3.0 release page](https://github.com/bananchezz/Norf/releases/tag/v0.3.0). The prebuilt interpreter and `norf pkg` require no compiler or Python.
+
+**Apple Silicon.** We verified the ARM64 build and PKG contents. Native execution on Apple Silicon remains untested. The interpreter, installation and removal tests passed on an Intel Mac.
 
 ## Choose a download
 

@@ -6,7 +6,7 @@ Norf is a programming language for automation, data processing and network appli
 
 ## First five minutes
 
-This branch documents **0.3.0**. You can [download the latest public release](https://github.com/bananchezz/Norf/releases/latest) or [build this branch from source](BUILDING.md). Download links for 0.3.0 in the [installation guide](INSTALL.en.md) become available upon publication.
+[Download Norf 0.3.0](https://github.com/bananchezz/Norf/releases/tag/v0.3.0) · [Install on Windows, Linux or macOS](INSTALL.en.md) · [Build from source](BUILDING.md)
 
 1. Choose a package for your OS and processor. Windows x64 has a setup wizard. Linux users can choose DEB for Debian and Ubuntu or a pacman package for Arch and CachyOS. macOS builds target Intel and Apple Silicon separately. Extract portable archives before use.
 2. Save this program as `main.norf` using UTF-8.
