@@ -1,34 +1,29 @@
-// Echo bot using long polling. Set TELEGRAM_BOT_TOKEN outside the script.
-// With --test PORT, process one batch using an explicitly local fake API.
+// Set TELEGRAM_BOT_TOKEN outside the script. --test PORT uses a dummy token.
 import telegram "../../lib/telegram/main.norf"
 import "os"
 
-func handle(bot, update) {
-    msg := update.get("message")
-    if !msg || !msg.get("text") { return }
-    text := msg.text
-    if text == "/start" {
-        text = "Привет! Я бот на Norf. Пришлите мне текст."
-    }
-    bot.sendMessage(msg.chat.id, text)
-}
-
 func main() {
-    var bot
+    var client
     timeout := 25
     if len(os.args) == 3 && os.args[1] == "--test" {
-        bot = telegram.testClient(int(os.args[2]))
+        client = telegram.testClient(int(os.args[2]))
         timeout = 0
     } else {
         assert(len(os.args) == 1, "usage: norf main.norf [--test PORT]")
-        bot = telegram.client(os.getenv("TELEGRAM_BOT_TOKEN"))
+        client = telegram.client(os.getenv("TELEGRAM_BOT_TOKEN"))
     }
+
+    app := telegram.bot(client)
+    app.command("start", func(ctx) {
+        link := telegram.button("Norf", "https://github.com/bananchezz/Norf")
+        ctx.replyButtons("Привет! Я бот на Norf. Пришлите мне текст.", [[link]])
+    })
+    app.on(func(ctx) { return !ctx.text.startswith("/") }, func(ctx) { ctx.reply(ctx.text) })
+    app.onError(func(err, ctx) { print("Не удалось обработать сообщение", ctx.update.update_id) })
+
     offset := 0
     for {
-        for update in bot.getUpdates(offset, timeout) {
-            handle(bot, update)
-            offset = update.update_id + 1
-        }
+        offset = app.poll(offset, timeout)
         if timeout == 0 { return }
     }
 }

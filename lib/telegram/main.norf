@@ -22,6 +22,12 @@ func endpoint(token, port) {
 
 func create(token, port) {
     base := endpoint(token, port)
+    retries := 1
+
+    func setRetries(n) {
+        assert(type(n) == "int" && n >= 0 && n <= 3, "expected 0..3 retries")
+        retries = n
+    }
 
     func call(method, data) {
         assert(type(method) == "string" && method, "expected Telegram method")
@@ -29,22 +35,38 @@ func create(token, port) {
             assert(ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "invalid method")
         }
         body := json.dumps(data)
-        var response
-        try {
-            response = http.post(base + method, body, {
-                "headers": {"Content-Type": "application/json"},
-                "timeout": 35
-            })
-        } catch err {
-            // The token is part of the URL. Do not echo transport details.
-            throw "Telegram transport failure"
+        safe := method in ["getUpdates", "getMe"]
+        for attempt in range(retries + 1) {
+            var response
+            try {
+                response = http.post(base + method, body, {
+                    "headers": {"Content-Type": "application/json"},
+                    "timeout": 35
+                })
+            } catch err {
+                // Transport diagnostics may contain the bot token. Never expose them.
+                if !safe || attempt >= retries { throw "Telegram transport failure" }
+                http.await(http.timer(250 * (2 ** attempt)))
+                continue
+            }
+            status := response.status
+            if status >= 500 && status < 600 && safe && attempt < retries {
+                http.await(http.timer(250 * (2 ** attempt)))
+                continue
+            }
+            if status != 200 && status != 429 { throw "Telegram HTTP " + str(status) }
+            reply := json.loads(response.body)
+            if status == 429 || reply.get("error_code") == 429 {
+                wait := reply.get("parameters", {}).get("retry_after")
+                if type(wait) != "int" || wait < 0 || wait > 30 || attempt >= retries {
+                    throw "Telegram HTTP 429"
+                }
+                http.await(http.timer(wait * 1000))
+                continue
+            }
+            if reply.get("ok") != true { throw "Telegram API rejected " + method }
+            return reply.result
         }
-        if response.status != 200 {
-            throw "Telegram HTTP " + str(response.status)
-        }
-        reply := json.loads(response.body)
-        if reply.get("ok") != true { throw "Telegram API rejected " + method }
-        return reply.result
     }
 
     func getUpdates(offset, timeout) {
@@ -56,10 +78,91 @@ func create(token, port) {
         return call("sendMessage", {"chat_id": chatID, "text": text})
     }
 
+    func sendButtons(chatID, text, rows) {
+        assert(type(rows) == "list" && rows, "expected rows of inline buttons")
+        for row in rows { assert(type(row) == "list" && row, "expected non-empty button row") }
+        return call("sendMessage", {"chat_id": chatID, "text": text,
+            "reply_markup": {"inline_keyboard": rows}})
+    }
+
     func getMe() { return call("getMe", {}) }
 
-    return {"getUpdates": getUpdates, "sendMessage": sendMessage, "getMe": getMe, "call": call}
+    return {"getUpdates": getUpdates, "sendMessage": sendMessage, "getMe": getMe,
+            "sendButtons": sendButtons, "setRetries": setRetries, "call": call}
 }
 
 func client(token) { return create(token, nil) }
 func testClient(port) { return create(nil, port) }
+
+func button(label, url) {
+    assert(type(label) == "string" && label, "expected button text")
+    assert(type(url) == "string" && url.startswith("https://") && len(url) > 8, "expected HTTPS link")
+    return {"text": label, "url": url}
+}
+
+func bot(client, username = "") {
+    commands := {}
+    filters := []
+    var handleError
+
+    func command(name, handler) {
+        assert(type(name) == "string" && name && len(name) <= 32, "expected command name")
+        for c in name { assert(c in "abcdefghijklmnopqrstuvwxyz0123456789_", "invalid command name") }
+        assert(type(handler) == "func" && name not in commands, "invalid or duplicate command")
+        commands[name] = handler
+    }
+
+    func on(predicate, handler) {
+        assert(type(predicate) == "func" && type(handler) == "func", "expected filter and handler")
+        filters.append({"test": predicate, "run": handler})
+    }
+
+    func onError(handler) {
+        assert(type(handler) == "func", "expected error handler")
+        handleError = handler
+    }
+
+    func dispatch(update) {
+        msg := update.get("message")
+        if !msg || !msg.get("text") { return false }
+        id := msg.chat.id
+        parts := msg.text.split()
+        ctx := {"text": msg.text, "chatID": id, "args": [], "message": msg, "update": update,
+                "reply": func(text) { return client.sendMessage(id, text) },
+                "replyButtons": func(text, rows) { return client.sendButtons(id, text, rows) }}
+        try {
+            if parts && parts[0].startswith("/") {
+                address := parts[0][1:].split("@")
+                if len(address) > 1 {
+                    if len(address) != 2 || !username || address[1].lower() != username.lower() { return false }
+                }
+                ctx.args = parts[1:]
+                name := address[0].lower()
+                if name in commands {
+                    commands[name](ctx)
+                    return true
+                }
+            }
+            for rule in filters[:] {
+                if rule.test(ctx) {
+                    rule.run(ctx)
+                    return true
+                }
+            }
+        } catch err {
+            if handleError == nil { throw err }
+            handleError(err, ctx)
+        }
+        return false
+    }
+
+    func poll(offset, timeout = 25) {
+        for update in client.getUpdates(offset, timeout) {
+            dispatch(update)
+            offset = update.update_id + 1
+        }
+        return offset
+    }
+
+    return {"command": command, "on": on, "onError": onError, "dispatch": dispatch, "poll": poll}
+}
