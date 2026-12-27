@@ -162,6 +162,46 @@ jobs:
           sh scripts/build-installers.sh macos
           python3 scripts/checksums.py dist --macos
           python3 scripts/checksums.py dist --macos --check
+      - name: Install, reinstall and remove the matching PKG on the disposable Mac
+        if: runner.environment == 'github-hosted'
+        run: |
+          case "$(uname -m)" in
+            arm64) arch=aarch64 ;;
+            x86_64) arch=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          receipt=io.github.bananchezz.norf
+          if pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then exit 1; fi
+          for file in /usr/local/bin/norf /usr/local/bin/norf-pkg /usr/local/share/licenses/norf; do
+            test ! -e "$file" && test ! -L "$file" || exit 1
+          done
+          package=$(echo "$PWD"/dist/norf-*-macos-"$arch".pkg)
+          source=$(echo "$PWD"/build/stage/norf-*-macos-"$arch")
+          script="$RUNNER_TEMP/проверка установки.norf"
+          printf 'print(6 * 7)\n' >"$script"
+          for pass in 1 2; do
+            sudo /usr/sbin/installer -pkg "$package" -target /
+            pkgutil --pkg-info "$receipt"
+            test "$(command -v norf)" = /usr/local/bin/norf
+            cmp /usr/local/bin/norf "$source/norf"
+            cmp /usr/local/bin/norf-pkg "$source/norf-pkg"
+            norf --version
+            norf main.norf
+            test "$(norf "$script")" = 42
+            norf-pkg --help
+          done
+          # Only delete files we verified against this build.
+          for file in LICENSE third_party/*; do
+            cmp "$file" "/usr/local/share/licenses/norf/$file"
+            sudo unlink "/usr/local/share/licenses/norf/$file"
+          done
+          sudo rmdir /usr/local/share/licenses/norf/third_party /usr/local/share/licenses/norf
+          sudo unlink /usr/local/bin/norf
+          sudo unlink /usr/local/bin/norf-pkg
+          sudo pkgutil --forget "$receipt"
+          test ! -e /usr/local/bin/norf
+          test ! -e /usr/local/bin/norf-pkg
+          test -f "$script"
       - name: Build from source and check the matching release archive
         run: |
           cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
